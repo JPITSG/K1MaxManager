@@ -1,0 +1,14 @@
+{
+  "revision": "dc3202d5fc181fb287d9bdbdf2860850daac57b8",
+  "upstream_revision": "c8b2b237b4ef09765e48cbb5c1fdb0afd164289f",
+  "keymap_sha256_normalized": "0c4965422a8c2e0f31c79cb235923c2029ec1fbd1964f96bbb5cdf6536f5f338",
+  "binary_bytes": 98684,
+  "binary_sha256": "b391c56c73ad719d602d967b2331b16ae0f10d1cfa8a55123e4eb5098bd8f31e",
+  "arm_gcc": "13.2.1",
+  "flash_sections_bytes": 66378,
+  "static_ram_bytes": 18636,
+  "stacks_bytes": 3072,
+  "connection_idle_seconds": 64800,
+  "connected_rgb_idle_seconds": 600,
+  "disconnected_rgb_idle_seconds": 40
+}

@@ -1,0 +1,15 @@
+{
+  "qmk": {
+    "url": "https://github.com/Keychron/qmk_firmware.git",
+    "revision": "c8b2b237b4ef09765e48cbb5c1fdb0afd164289f"
+  },
+  "submodules": {
+    "lib/chibios": "bc63876dc11ab7fd2f61328fa43192a5bba417ea",
+    "lib/chibios-contrib": "02e126c57882391bcc62a900ae4dcddbb91b8d35",
+    "lib/printf": "c2e3b4e10d281e7f0f694d3ecbd9f320977288cc",
+    "lib/lufa": "549b97320d515bfca2f95c145a67bd13be968faa"
+  },
+  "source_date_epoch": 1757582626,
+  "target": "k1max_ansi_rgb",
+  "keymap": "default"
+}

@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// LKBT51 parameter/wire protocol derived from Keychron's wireless common code.
+#include "quantum.h"
+#include "keychron_common.h"
+#include "keychron_wireless_common.h"
+#include "pairing_state.h"
+#include "lighting.h"
+#include "lkbt51.h"
+#include "wireless.h"
+#include "transport.h"
+#include "battery.h"
+#include "bat_level_animation.h"
+#include "lpm.h"
+#include "keychron_log.h"
+
+static k1_pairing_t pairing;
+static bool first_disconnect = true;
+
+_Static_assert(K1_RADIO_IDLE_WIRE_VALUE <= UINT16_MAX, "Radio timeout units must fit the 16-bit field");
+_Static_assert(K1_CONNECTION_SECONDS % K1_RADIO_IDLE_UNIT_SECONDS == 0, "Radio timeout must use whole units");
+
+bool process_record_keychron_wireless(uint16_t keycode, keyrecord_t *record) {
+    uint8_t host = 0;
+    transport_t transport = get_transport();
+    if (keycode >= BT_HST1 && keycode <= BT_HST3 && transport == TRANSPORT_BLUETOOTH) host = keycode - BT_HST1 + 1;
+    if (keycode == P2P4G && transport == TRANSPORT_P2P4) host = P24G_INDEX;
+    if (!record->event.pressed) k1_pairing_release(&pairing, keycode);
+    if (host && record->event.pressed) {
+        k1_pairing_press(&pairing, timer_read32(), keycode, host, transport);
+        if (transport == TRANSPORT_BLUETOOTH) wireless_connect_ex(host, 0);
+    }
+    if (keycode == BAT_LVL && record->event.pressed && (transport & TRANSPORT_WIRELESS) && !usb_power_connected())
+        bat_level_animiation_start(battery_get_percentage());
+    return true;
+}
+
+void lkbt51_param_init(void) {
+    lkbt51_set_local_name(PRODUCT);
+    wait_ms(3);
+    module_param_t param = {
+        .event_mode = 0x02,
+        .connected_idle_timeout = K1_RADIO_IDLE_WIRE_VALUE,
+        .rsvd1 = K1_RADIO_IDLE_MARKER_1,
+        .rsvd2 = K1_RADIO_IDLE_MARKER_2,
+        .pairing_timeout = K1_PAIRING_SECONDS,
+        .pairing_mode = 0,
+        .reconnect_timeout = K1_RECONNECT_SECONDS,
+        .report_rate = 90,
+        .vendor_id_source = 1,
+        .verndor_id = 0x3434,
+        .product_id = PRODUCT_ID,
+    };
+    lkbt51_set_param(&param);
+}
+
+void wireless_enter_reset_kb(uint8_t reason) {
+    (void)reason;
+    lkbt51_param_init();
+}
+
+void wireless_enter_disconnected_kb(uint8_t host, uint8_t reason) {
+    (void)host;
+    (void)reason;
+    if (first_disconnect) {
+        first_disconnect = false;
+        /* Some modules announce disconnect instead of reset at boot. A later
+         * link drop must not reconfigure the radio or force a reconnect. */
+        if (timer_read32() < 1000) {
+            lkbt51_param_init();
+            if (get_transport() == TRANSPORT_BLUETOOTH) wireless_connect();
+        }
+    }
+}
+
+void keychron_wireless_common_task(void) {
+    uint8_t host = k1_pairing_poll(&pairing, timer_read32(), get_transport());
+    if (host) {
+        keychron_log("wireless:pairing");
+        wireless_pairing_ex(host, NULL);
+    }
+}
+
+void wireless_pre_task(void) {
+    static bool initialized;
+    static uint8_t candidate;
+    static uint8_t applied;
+    static uint32_t changed;
+    uint8_t pins = (gpio_read_pin(BT_MODE_SELECT_PIN) << 1) | gpio_read_pin(P24G_MODE_SELECT_PIN);
+    if (!initialized || candidate != pins) {
+        candidate = pins;
+        changed = timer_read32();
+    }
+    if (!initialized || (applied != candidate && timer_elapsed32(changed) >= 100)) {
+        initialized = true;
+        applied = candidate;
+        pairing.held = false;
+        set_transport(applied == 1 ? TRANSPORT_BLUETOOTH : applied == 2 ? TRANSPORT_P2P4 : TRANSPORT_USB);
+        k1_power_activity();
+    }
+}

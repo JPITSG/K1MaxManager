@@ -1,0 +1,62 @@
+# K1 Max ANSI RGB firmware
+
+A dedicated firmware project for the **Keychron K1 Max, ANSI, RGB, 87-key** keyboard. The application has been rebuilt into small modules, with fixes and power improvements over the supplied QMK checkout. Bluetooth connected idle retention is configured for **24 hours (86,400 seconds)** with the [patched LKBT51 radio firmware](docs/radio-timeout.md). The keyboard image alone retains a 12-hour timeout on the analyzed stock radio.
+
+This is a QMK/ChibiOS-based port. It uses the existing LKBT51 radio module and retains the hardware support needed for USB, Bluetooth, 2.4 GHz, EEPROM, RGB effects, and factory recovery. A separate, version-locked binary patch extends the radio timeout; the keyboard and radio images target different chips. The parity baseline is the supplied source revision `dc3202d`; see [feature parity](docs/features.md) for exactly what is carried over.
+
+Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md), and [prompt return to STOP after background radio wakes](docs/background-wake.md). RGB features and the 24-hour timeout remain available; custom radio 0.2.7 keeps ordinary Bluetooth suspend and withdraws the experimental deep-retention path after [idle wake failures](docs/idle-recovery.md).
+
+The firmware builds and has automated host regression coverage. **Radio 0.2.6 is withdrawn following reproducible idle wake failures. The 0.2.7 recovery build restores the earlier suspend-only executable, passed installation/version verification, and resolved the reported failure in repeated short idle/wake tests. Extended idle and battery measurements remain outstanding.** See [validation](docs/validation.md) before treating an image as a hardware-tested release.
+
+## Build
+
+Requirements: Git, Python 3.9–3.13 with venv/pip, GNU Make, Arm GNU Toolchain, `dfu-suffix` (from dfu-util), and the system HIDAPI library used by QMK's CLI. GCC 13.2.Rel1 is the reference compiler; GCC 10+ is accepted. A native C compiler is needed for tests.
+
+[GitHub CI](.github/workflows/build.yml) downloads Arm GNU Toolchain 13.2.Rel1 from Arm, verifies the archive's SHA-256, and runs the build and sanitized tests. Its installation uses GitHub's temporary directory. Distribution compilers can build locally, but matching the published binary requires the same compiler release. Compiler/linker flags, compiler search paths, and Make override variables inherited from the shell are cleared for firmware builds; change the checked-in configuration to customize build options.
+
+On Debian/Ubuntu, the distribution tools can be installed with:
+
+```sh
+sudo apt-get install git python3 python3-venv build-essential gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi dfu-util libhidapi-hidraw0
+```
+
+From the project checkout:
+
+```sh
+python3 scripts/manage.py setup
+python3 scripts/patch_radio.py --download
+./build.sh
+python3 scripts/manage.py test
+```
+
+If the compiler is outside `PATH`, select its installation directory explicitly:
+
+```sh
+./build.sh --toolchain /path/to/arm-gnu-toolchain --jobs 4
+# Equivalent: ARM_TOOLCHAIN=/path/to/arm-gnu-toolchain ./build.sh
+```
+
+The scripts work from any current directory, create their own `.venv` and `.deps`, pin QMK/submodule/Python versions, and do not change global QMK configuration. No `/root`, `/opt`, root account, shell profile, or globally installed QMK is required. `MAKE=gmake` selects GNU Make where needed. Use a checkout path without whitespace because QMK's Makefiles require it. Windows builds use WSL2; macOS requires the corresponding GNU Make, ARM toolchain, Python, dfu-util, and HIDAPI packages. Linux is the locally validated platform.
+
+An existing clone can optionally accelerate the **initial** setup: `python3 scripts/manage.py setup --reference /path/to/qmk`. The clone is only a source of Git objects; builds use the project's own detached dependencies. Subsequent builds work offline once setup has completed.
+
+Outputs in `dist/`:
+
+- `k1max_ansi_rgb.bin`: firmware, with vector and DFU checksum checks.
+- `keychron_spi_tmode_fw0.2.7_idle24h.bin`: separate radio firmware with the 24-hour timeout, opt-in ordinary Bluetooth suspend; see [reproduction](docs/radio-timeout.md) and [the sleep change](docs/radio-sleep.md).
+- `.elf` and `.map`: keyboard inspection/debugging artifacts.
+- `.json`: VIA definition; `manifest.json`, `SHA256SUMS`, and `size.txt`: build provenance and sizes.
+
+The entry point builds one hardware target and one keymap. VIA and custom behavior are included together. `make clean` removes generated products. The scripts never flash automatically.
+
+`python3 scripts/package.py` creates `dist/k1max-ansi-rgb-source.tar.gz` for sharing or publishing. It includes source, tests, CI, documentation, and dependency locks; generated dependencies and local settings are excluded.
+
+## Changes and controls
+
+All four original Mac/Windows layers, RGB effects, Fn hints, seven-color cycling, Caps indication, battery animation, diagnostics, wireless pairing, NKRO, media/system/mouse reports, and factory controls are retained. VIA remapping is enabled in the default image. Fn hints follow live VIA edits and the current OS/transport.
+
+On Windows: Fn+C cycles colors; Fn+Page Up/Down changes effect; Fn+F5/F6 changes brightness; Fn+the top-right lighting key toggles RGB; Fn+B shows battery on battery power; Fn+N toggles NKRO; Fn+L starts logging, then stops and types the log after the keys are released. A new keypress or transport change cancels log output. Mac retains the original Fn lighting controls. See [all controls and parity](docs/features.md).
+
+Power policy lives in [policy.h](firmware/k1max_ansi_rgb/app/policy.h): connected wireless RGB idle is 60 seconds, disconnected is 20 seconds, transient Fn/Caps illumination has a 30-second idle limit, and battery-powered effects update at about 30 FPS. USB-powered effects retain the original 16 ms frame interval. Radio timing, matrix scan timing, maximum brightness, and LED current tuning retain their original settings except for the requested 24-hour connected-idle extension. No artificial keepalive key reports are sent.
+
+[Architecture](docs/architecture.md) explains where to make future changes. [Flashing and recovery](docs/flashing.md) covers installing a build. GPL-2.0-or-later; see [LICENSE](LICENSE) and [third-party provenance](docs/provenance.md).

@@ -1,0 +1,21 @@
+--- a/lib/python/qmk/cli/generate/version_h.py
++++ b/lib/python/qmk/cli/generate/version_h.py
+@@ -1,6 +1,7 @@
+ """Used by the make system to generate version.h for use in code.
+ """
+-from time import strftime
++import os
++from time import strftime, gmtime
+ 
+ from milc import cli
+ 
+@@ -26,7 +27,8 @@
+     if cli.args.skip_all:
+         current_time = "1970-01-01-00:00:00"
+     else:
+-        current_time = strftime(TIME_FMT)
++        epoch = os.environ.get("SOURCE_DATE_EPOCH")
++        current_time = strftime(TIME_FMT, gmtime(int(epoch))) if epoch else strftime(TIME_FMT)
+ 
+     if cli.args.skip_git:
+         git_dirty = False

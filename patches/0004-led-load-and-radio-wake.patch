@@ -1,0 +1,51 @@
+--- a/drivers/led/snled27351-spi.c
++++ b/drivers/led/snled27351-spi.c
+@@ -67,6 +67,11 @@
+ #endif
+ 
+ bool snled27351_write(uint8_t index, uint8_t page, uint8_t reg, uint8_t *data, uint8_t len) {
++#ifdef K1MAX_RGB_RUNTIME
++    /* The radio wake line doubles as its chip select on this shared SPI bus. */
++    extern bool lkbt51_wake_pulse_active(void);
++    if (lkbt51_wake_pulse_active()) return false;
++#endif
+     static uint8_t spi_transfer_buffer[2] = {0};
+ 
+     if (index > ARRAY_SIZE(((pin_t[])DRIVER_CS_PINS)) - 1) return false;
+@@ -122,6 +127,10 @@
+ }
+ 
+ void snled27351_init(uint8_t index) {
++#ifdef K1MAX_RGB_RUNTIME
++    extern void lkbt51_wait_for_wake_pulse(void);
++    lkbt51_wait_for_wake_pulse();
++#endif
+ #ifdef K1MAX_RGB_RUNTIME
+     displayed_valid[index] = false;
+     driver_buffers[index].pwm_buffer_dirty = true;
+@@ -215,12 +224,19 @@
+ }
+ 
+ float snled27351_get_load_ratio(void) {
+-    uint32_t totalBuf = 0;
+-     for (uint8_t i = 0; i < SNLED27351_DRIVER_COUNT; i++)
+-        for (uint8_t j = 0; j < SNLED27351_PWM_REGISTER_COUNT; j++)
+-            totalBuf += driver_buffers[i].pwm_buffer[j];
+-
+-    return (float)totalBuf/(0xFF * 3 * SNLED27351_LED_COUNT);
++    uint32_t total = 0;
++    for (uint8_t i = 0; i < SNLED27351_DRIVER_COUNT; i++) {
++#ifdef K1MAX_RGB_RUNTIME
++        /* Battery measurements can arrive in the middle of rendering. Only
++         * successfully displayed PWM values describe the actual LED load. */
++        if (!displayed_valid[i]) continue;
++        const uint8_t *pwm = displayed_pwm[i];
++#else
++        const uint8_t *pwm = driver_buffers[i].pwm_buffer;
++#endif
++        for (uint8_t j = 0; j < SNLED27351_PWM_REGISTER_COUNT; j++) total += pwm[j];
++    }
++    return (float)total / (0xFF * 3 * SNLED27351_LED_COUNT);
+ }
+ 
+ void snled27351_update_pwm_buffers(uint8_t index) {

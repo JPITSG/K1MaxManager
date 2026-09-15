@@ -1,0 +1,47 @@
+--- a/quantum/rgb_matrix/rgb_matrix.c
++++ b/quantum/rgb_matrix/rgb_matrix.c
+@@ -406,9 +406,7 @@
+     rgb_task_state = SYNCING;
+ }
+ 
+-void rgb_matrix_task(void) {
+-    rgb_task_timers();
+-
++static uint8_t rgb_task_effect(void) {
+     // Ideally we would also stop sending zeros to the LED driver PWM buffers
+     // while suspended and just do a software shutdown. This is a cheap hack for now.
+     bool suspend_backlight = suspend_state ||
+@@ -420,6 +418,21 @@
+     uint8_t effect = suspend_backlight || !rgb_matrix_config.enable ? 0 : rgb_matrix_config.mode;
+ #ifdef K1MAX_RGB_RUNTIME
+     effect = k1_rgb_effect(effect);
++#endif
++    return effect;
++}
++
++void rgb_matrix_task(void) {
++    rgb_task_timers();
++#ifdef K1MAX_RGB_RUNTIME
++    /* Keep the selected effect through every render chunk and its flush.
++     * Overlay changes take effect at the next frame; explicit setters can
++     * still restart a frame, and suspend bypasses the latch immediately. */
++    static uint8_t effect = RGB_MATRIX_NONE;
++    if (rgb_task_state == STARTING) effect = rgb_task_effect();
++    if (suspend_state) effect = RGB_MATRIX_NONE;
++#else
++    uint8_t effect = rgb_task_effect();
+ #endif
+ 
+     switch (rgb_task_state) {
+@@ -537,6 +550,11 @@
+ void rgb_matrix_set_suspend_state(bool state) {
+ #ifdef RGB_MATRIX_SLEEP
+     if (state && !suspend_state) { // only run if turning off, and only once
++#ifdef K1MAX_RGB_RUNTIME
++        /* A partial new frame may contain colors even if the last flushed
++         * frame was NONE. Force the immediate suspend render to clear it. */
++        rgb_last_effect = UINT8_MAX;
++#endif
+         rgb_task_render(0);        // turn off all LEDs when suspending
+         rgb_task_flush(0);         // and actually flash led state to LEDs
+     }

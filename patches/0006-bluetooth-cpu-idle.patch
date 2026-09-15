@@ -1,0 +1,114 @@
+--- a/quantum/main.c
++++ b/quantum/main.c
+@@ -15,6 +15,9 @@
+  */
+ 
+ #include "keyboard.h"
++#ifdef K1MAX_CPU_IDLE
++#    include "idle.h"
++#endif
+ 
+ void platform_setup(void);
+ 
+@@ -46,6 +49,9 @@
+ 
+     /* Main loop */
+     while (true) {
++#ifdef K1MAX_CPU_IDLE
++        k1_idle_begin();
++#endif
+         protocol_pre_task();
+         protocol_keyboard_task();
+         protocol_post_task();
+@@ -73,5 +79,8 @@
+ #endif // DEFERRED_EXEC_ENABLE
+ 
+         housekeeping_task();
++#ifdef K1MAX_CPU_IDLE
++        k1_idle_task();
++#endif
+     }
+ }
+--- a/quantum/debounce/sym_defer_g.c
++++ b/quantum/debounce/sym_defer_g.c
+@@ -54,7 +54,14 @@
+     return cooked_changed;
+ }
+ 
++#ifdef K1MAX_CPU_IDLE
++bool k1_debounce_active(void) { return debouncing; }
++#endif
++
+ void debounce_free(void) {}
+ #else // no debouncing.
+ #    include "none.c"
++#    ifdef K1MAX_CPU_IDLE
++bool k1_debounce_active(void) { return false; }
++#    endif
+ #endif
+--- a/quantum/rgb_matrix/rgb_matrix.c
++++ b/quantum/rgb_matrix/rgb_matrix.c
+@@ -405,6 +405,13 @@
+     // next task
+     rgb_task_state = SYNCING;
+ }
++
++#ifdef K1MAX_RGB_RUNTIME
++bool k1_rgb_work_pending(void) {
++    /* Complete every render chunk/flush without inserting idle intervals. */
++    return rgb_task_state != SYNCING || sync_timer_elapsed32(g_rgb_timer) >= k1_rgb_frame_interval();
++}
++#endif
+ 
+ static uint8_t rgb_task_effect(void) {
+     // Ideally we would also stop sending zeros to the LED driver PWM buffers
+--- a/platforms/chibios/timer.c
++++ b/platforms/chibios/timer.c
+@@ -98,9 +98,9 @@
+     return (uint16_t)timer_read32();
+ }
+ 
+-uint32_t timer_read32(void) {
+-    syssts_t sts   = chSysGetStatusAndLockX();
+-    uint32_t ticks = get_system_time_ticks() - ticks_offset;
++/* Caller holds the system lock. Share normalization with the idle deadline. */
++static uint32_t relative_ticks(uint32_t system_ticks) {
++    uint32_t ticks = system_ticks - ticks_offset;
+     if (ticks < last_ticks) {
+         // The 32-bit tick counter overflowed and wrapped around.  We cannot just extend the counter to 64 bits here,
+         // because TIME_I2MS() may encounter overflows when handling a 64-bit argument; therefore the solution here is
+@@ -112,9 +112,33 @@
+         ticks_offset += OVERFLOW_ADJUST_TICKS;
+         ms_offset += OVERFLOW_ADJUST_MS;
+     }
+-    last_ticks              = ticks;
++    last_ticks = ticks;
++    return ticks;
++}
++
++uint32_t timer_read32(void) {
++    syssts_t sts   = chSysGetStatusAndLockX();
++    uint32_t ticks = relative_ticks(get_system_time_ticks());
+     uint32_t ms_offset_copy = ms_offset; // read while still holding the lock to ensure a consistent value
+     chSysRestoreStatusX(sts);
+ 
+     return (uint32_t)TIME_I2MS(ticks) + ms_offset_copy;
+ }
++
++#ifdef K1MAX_CPU_IDLE
++#    if CH_CFG_ST_RESOLUTION != 32 || CH_CFG_ST_FREQUENCY % 1000 != 0
++#        error "K1 idle requires 32-bit system time and integral ticks per ms"
++#    endif
++/* Absolute ChibiOS time at which timer_read32() will next change. TIME_I2MS
++ * rounds UP, so a tick at an exact millisecond changes on the following
++ * hardware tick. Account for QMK's offset, including timer_restore and wrap. */
++uint32_t k1_idle_next_tick(void) {
++    syssts_t sts = chSysGetStatusAndLockX();
++    uint32_t now = get_system_time_ticks();
++    uint32_t ticks = relative_ticks(now);
++    const uint32_t per_ms = CH_CFG_ST_FREQUENCY / 1000;
++    uint32_t until = (per_ms - ticks % per_ms) % per_ms + 1;
++    chSysRestoreStatusX(sts);
++    return now + until;
++}
++#endif

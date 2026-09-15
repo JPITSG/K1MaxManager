@@ -1,0 +1,65 @@
+--- a/quantum/rgb_matrix/rgb_matrix.c
++++ b/quantum/rgb_matrix/rgb_matrix.c
+@@ -17,6 +17,9 @@
+  */
+ 
+ #include "rgb_matrix.h"
++#ifdef K1MAX_RGB_RUNTIME
++#    include "lighting.h"
++#endif
+ #include "progmem.h"
+ #include "eeprom.h"
+ #include "eeconfig.h"
+@@ -292,7 +295,13 @@ static void rgb_task_timers(void) {
+ static void rgb_task_sync(void) {
+     eeconfig_flush_rgb_matrix(false);
+     // next task
+-    if (sync_timer_elapsed32(g_rgb_timer) >= RGB_MATRIX_LED_FLUSH_LIMIT) rgb_task_state = STARTING;
++    if (sync_timer_elapsed32(g_rgb_timer) >=
++#ifdef K1MAX_RGB_RUNTIME
++        k1_rgb_frame_interval()
++#else
++        RGB_MATRIX_LED_FLUSH_LIMIT
++#endif
++    ) rgb_task_state = STARTING;
+ }
+ 
+ static void rgb_task_start(void) {
+@@ -349,6 +358,11 @@ static void rgb_task_render(uint8_t effect) {
+             // -----End rgb effect switch case macros-------
+             // ---------------------------------------------
+ 
++#ifdef K1MAX_RGB_RUNTIME
++        case K1_RGB_EFFECT_OVERLAY:
++            rendering = k1_rgb_overlay_render(&rgb_effect_params);
++            break;
++#endif
+         // Factory default magic value
+         case UINT8_MAX: {
+             rgb_matrix_test();
+@@ -404,6 +418,9 @@ void rgb_matrix_task(void) {
+                              false;
+ 
+     uint8_t effect = suspend_backlight || !rgb_matrix_config.enable ? 0 : rgb_matrix_config.mode;
++#ifdef K1MAX_RGB_RUNTIME
++    effect = k1_rgb_effect(effect);
++#endif
+ 
+     switch (rgb_task_state) {
+         case STARTING:
+@@ -485,6 +502,15 @@ __attribute__((weak)) bool rgb_matrix_indicators_advanced_user(uint8_t led_min,
+     return true;
+ }
+ 
++#ifdef K1MAX_RGB_RUNTIME
++void k1_rgb_reinitialize_driver(void) {
++    rgb_matrix_driver.init();
++    driver_shutdown = false;
++    rgb_last_effect = UINT8_MAX;
++    rgb_task_state = STARTING;
++}
++#endif
++
+ void rgb_matrix_init(void) {
+     rgb_matrix_driver.init();
+ 
