@@ -32,6 +32,7 @@ class TC32:
         self.ram = {radio.CONFIG_ADDRESS+i: value for i, value in enumerate(config)}
         self.ram.update({self.COUNTER+8+i: value for i, value in enumerate(struct.pack("<I", elapsed))})
         self.zero = self.carry = False
+        self.negative = self.overflow = False
         self.r[13] = 0x84BF00
         self.external = {}
         self.writes = []
@@ -44,6 +45,12 @@ class TC32:
     def write(self, address, value, size):
         self.writes.append((address, value & ((1 << (size*8))-1), size))
         for i in range(size): self.ram[address+i] = (value >> (i*8)) & 255
+
+    def compare(self, left, right):
+        result = (left - right) & 0xFFFFFFFF
+        self.zero, self.carry = result == 0, left >= right
+        self.negative = bool(result & 0x80000000)
+        self.overflow = bool((left ^ right) & (left ^ result) & 0x80000000)
 
     def run(self, entry, stops):
         pc = entry
@@ -90,10 +97,30 @@ class TC32:
                 self.carry = self.r[s] >= value
                 self.r[d] = (self.r[s] - value) & 0xFFFFFFFF
                 self.zero = self.r[d] == 0
+            elif op & 0xFE00 == 0xE800:
+                value = self.r[s] + self.r[(op >> 6) & 7]
+                self.r[d] = value & 0xFFFFFFFF
+                self.zero, self.carry = self.r[d] == 0, value > 0xFFFFFFFF
+            elif op & 0xFFC0 == 0x0240:  # negate, including carry for ADC
+                value = self.r[s]
+                self.r[d] = (-value) & 0xFFFFFFFF
+                self.zero, self.carry = self.r[d] == 0, value == 0
+            elif op & 0xFFC0 == 0x0140:
+                value = self.r[d] + self.r[s] + int(self.carry)
+                self.r[d] = value & 0xFFFFFFFF
+                self.zero, self.carry = self.r[d] == 0, value > 0xFFFFFFFF
+            elif op & 0xFE00 in (0x1400, 0x1C00):  # indexed byte store/load
+                address = self.r[s] + self.r[(op >> 6) & 7]
+                if op & 0x0800: self.r[d] = self.read(address, 1)
+                else: self.write(address, self.r[d], 1)
             elif op & 0xF800 == 0xB000:
                 d = (op >> 8) & 7
                 self.r[d] = (self.r[d] + (op & 255)) & 0xFFFFFFFF
                 self.zero = self.r[d] == 0
+            elif op & 0xF800 == 0xB800:
+                d = (op >> 8) & 7
+                self.compare(self.r[d], op & 255)
+                self.r[d] = (self.r[d] - (op & 255)) & 0xFFFFFFFF
             elif op & 0xFF00 == 0x0600:  # high-register move (including NOP)
                 d |= (op >> 4) & 8
                 value = self.r[(op >> 3) & 15]
@@ -117,20 +144,32 @@ class TC32:
             elif op & 0xF800 == 0xF000:  # logical shift left, immediate
                 self.r[d] = (self.r[s] << ((op >> 6) & 31)) & 0xFFFFFFFF
                 self.zero = self.r[d] == 0
+                self.negative = bool(self.r[d] & 0x80000000)
+            elif op & 0xF800 == 0xF800:  # logical shift right, immediate
+                self.r[d] = self.r[s] >> (((op >> 6) & 31) or 32)
+                self.zero = self.r[d] == 0
             elif op & 0xFFC0 == 0x0300:
                 self.r[d] |= self.r[s]
                 self.zero = self.r[d] == 0
+            elif op & 0xFFC0 == 0x03C0:
+                self.r[d] = (~self.r[s]) & 0xFFFFFFFF
+                self.zero = self.r[d] == 0
             elif op & 0xF800 == 0xA800:  # compare immediate
                 value = self.r[(op >> 8) & 7]
-                self.zero, self.carry = value == (op & 255), value >= (op & 255)
+                self.compare(value, op & 255)
             elif op & 0xFFC0 == 0x0280:  # compare registers, unsigned carry
-                self.zero, self.carry = self.r[d] == self.r[s], self.r[d] >= self.r[s]
+                self.compare(self.r[d], self.r[s])
+            elif op & 0xFF00 == 0x0500:  # compare high registers
+                left, right = self.r[d | ((op >> 4) & 8)], self.r[(op >> 3) & 15]
+                self.compare(left, right)
             elif op & 0xFE00 == 0xEC00:
                 self.r[d] = (self.r[s] + ((op >> 6) & 7)) & 0xFFFFFFFF
                 self.zero = self.r[d] == 0
-            elif op & 0xFF00 in (0xC000, 0xC100, 0xC800, 0xC900):
+            elif op & 0xFF00 in (0xC000, 0xC100, 0xC400, 0xC500, 0xC800, 0xC900, 0xCC00):
                 taken = {0xC000: self.zero, 0xC100: not self.zero,
-                         0xC800: self.carry and not self.zero, 0xC900: not self.carry or self.zero}[op & 0xFF00]
+                         0xC400: self.negative, 0xC500: not self.negative,
+                         0xC800: self.carry and not self.zero, 0xC900: not self.carry or self.zero,
+                         0xCC00: not self.zero and self.negative == self.overflow}[op & 0xFF00]
                 offset = (op & 255) - (256 if op & 128 else 0)
                 if taken: next_pc = pc+4+offset*2
             elif op & 0xF800 == 0x9000:  # two-halfword branch with link
@@ -228,7 +267,7 @@ class RadioPatchTests(unittest.TestCase):
         # independently of the patcher's list of edit offsets.
         for pointer in (0x17A28, 0x9FD0, 0xC294):
             address = struct.unpack_from("<I", patched, pointer)[0]
-            self.assertEqual(patched[address:address+6], b"0.2.7\0")
+            self.assertEqual(patched[address:address+6], radio.REPORTED_VERSION + b"\0")
         identity = struct.unpack_from("<I", patched, 0xB540)[0]
         self.assertEqual(patched[identity:identity+6], b"KCFWID")
         cursor = identity+6
@@ -238,16 +277,10 @@ class RadioPatchTests(unittest.TestCase):
             self.assertLess(cursor+2+size, identity+128)
             fields[tag] = patched[cursor+2:cursor+2+size]
             cursor += 2+size
-        self.assertEqual(fields[2], b"0.2.7")
+        self.assertEqual(fields[2], radio.REPORTED_VERSION)
         self.assertNotIn(b"0.2.2", patched)
-        # The recovery release must reproduce the complete suspend-only 0.2.5
-        # executable. Only its three version values and trailing CRC differ.
-        previous = bytearray(patched)
-        for offset in radio.VERSION_OFFSETS:
-            previous[offset:offset+5] = b"0.2.5"
-        struct.pack_into("<I", previous, len(previous)-4, zlib.crc32(previous[:-4])^0xFFFFFFFF)
-        self.assertEqual(radio.sha256(previous),
-                         "be2cbe01e2cea4c7a695de54747634728583605a5b0a88cffa04f344b9a0e35d")
+        # READY changes in 0.2.8; retention remains excluded. Reconstruction
+        # below still checks every vendor byte against the pinned original.
         self.assertFalse(any(name.startswith('retention_') for name in radio.SLEEP_LABELS))
         # Recover the original from exactly the documented edits; its pinned
         # digest checks every byte outside the patch sites, header and trailer.

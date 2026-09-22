@@ -146,14 +146,27 @@ static void factory_bounds_test(void) {
     assert(hid[0]==0xAB && hid[1]==8 && !memcmp(hid+2,"v12.3.4 2026-09-07",18));
 }
 
-static void ack(uint8_t command, uint8_t status) {
+static void ack(uint8_t sequence, uint8_t command, uint8_t status) {
     memset(received,0,sizeof(received));
     uint8_t *p=received+10;
-    p[0]=0xAA; p[1]=0x57; p[2]=6; p[3]=~p[2]; p[4]=1;
-    p[5]=0xA1; p[6]=0; p[7]=command; p[8]=status;
-    uint16_t sum=0xA1+command+status;
-    p[9]=sum; p[10]=sum>>8;
+    p[0]=0xAA; p[1]=0x57; p[2]=7; p[3]=~p[2]; p[4]=1;
+    p[5]=0xA1; p[6]=sequence; p[7]=command; p[8]=status; p[9]=1;
+    uint16_t sum=0xA1+sequence+command+status+1;
+    p[10]=sum; p[11]=sum>>8;
     input=false; lkbt51_task();
+}
+
+static void send_test_report(uint8_t type) {
+    uint8_t data[31]={0};
+    report_mouse_t mouse={.x=1};
+    switch(type) {
+        case REPORT_TYPE_KB: lkbt51_send_keyboard(data); break;
+        case REPORT_TYPE_NKRO: lkbt51_send_nkro(data); break;
+        case REPORT_TYPE_CONSUMER: lkbt51_send_consumer(1); break;
+        case REPORT_TYPE_SYSTEM: lkbt51_send_system(0); break;
+        case REPORT_TYPE_MOUSE: lkbt51_send_mouse((uint8_t *)&mouse); break;
+        default: assert(false);
+    }
 }
 
 static void report_ack_test(void) {
@@ -173,11 +186,30 @@ static void report_ack_test(void) {
     const uint8_t commands[]={0x11,0x12,0x13,0x14,0x16};
     for(unsigned type=REPORT_TYPE_KB; type<REPORT_TYPE_COUNT; type++) {
         pending_type=type; retries=30;
-        ack(commands[(type-1+1)%5],0); assert(retries==30); // Wrong report type cannot clear the pending one.
-        ack(commands[type-1],3); assert(retries==30 && interval>=10);
-        ack(commands[type-1],1); assert(retries==30);
-        ack(commands[type-1],2); assert(retries==0);
-        retries=30; ack(commands[type-1],0); assert(retries==0);
+        send_test_report(type); sequence=sent[8];
+        ack(sequence,commands[(type-1+1)%5],0); assert(retries==30);
+        uint8_t previous_interval=interval;
+        for(unsigned status=0;status<4;status++) {
+            ack(sequence-1,commands[type-1],status);
+            assert(retries==30 && interval==previous_interval);
+        }
+        ack(sequence,commands[type-1],3); assert(retries==30 && interval>=10);
+        // Vendor dispatch remembers rejected IDs too: only a new ID retries
+        // an explicitly rejected report. A timeout must retain the same ID.
+        retransmitting=true; send_test_report(type); retransmitting=false;
+        uint8_t next=sent[8]; assert(next!=sequence);
+        previous_interval=interval;
+        for(unsigned status=0;status<4;status++) {
+            ack(sequence,commands[type-1],status);
+            assert(retries==30 && interval==previous_interval);
+        }
+        ack(next,commands[type-1],1); assert(retries==30);
+        lkbt51_update_bat_lvl(60);
+        retransmitting=true; send_test_report(type); retransmitting=false;
+        assert(sent[8]==next); // Retry identity survives interleaved controls.
+        ack(next,commands[type-1],2); assert(retries==0);
+        retries=30; send_test_report(type);
+        ack(sent[8],commands[type-1],0); assert(retries==0);
     }
 }
 

@@ -16,10 +16,10 @@ ORIGINAL_NAME = "keychron_spi_tmode_fw0.2.2_2505221606.bin"
 ORIGINAL_URL = "https://cdn.shopify.com/s/files/1/0059/0630/1017/files/" + ORIGINAL_NAME
 ORIGINAL_SHA256 = "7207a5cdc7e339d5852aa3f03d70f179b5e0999c7722123e4bbeca898976e025"
 ORIGINAL_SIZE = 98468
-OUTPUT_NAME = "keychron_spi_tmode_fw0.2.7_idle24h.bin"
-OUTPUT_SHA256 = "ada0b3c3ffe9afa9f8d5cb71f84619005cf518e5b116a27be2a159aa0b943ac1"
+OUTPUT_NAME = "keychron_spi_tmode_fw0.2.8_idle24h.bin"
+OUTPUT_SHA256 = "0133b4acdab3524d390be7a64fec42f20470a0bb211ebf7b37180abc3e774484"
 ORIGINAL_VERSION = b"0.2.2"
-REPORTED_VERSION = b"0.2.7"  # Suspend-only recovery build, not a vendor update.
+REPORTED_VERSION = b"0.2.8"  # Retained-status READY correction, not a vendor update.
 # Bluetooth information value, module/version replies, KCFWID tag 0x02.
 VERSION_OFFSETS = (0x16BAC, 0x16E34, 0x16EF9)
 GETTER = 0xCC3C

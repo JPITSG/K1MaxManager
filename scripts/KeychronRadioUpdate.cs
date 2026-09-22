@@ -12,8 +12,8 @@ using System.Security.Cryptography;
 using System.Diagnostics;
 using Microsoft.Win32.SafeHandles;
 class KeychronRadioUpdate {
- const string ReviewedVersion = "0.2.7";
- const string ReviewedSha256 = "ada0b3c3ffe9afa9f8d5cb71f84619005cf518e5b116a27be2a159aa0b943ac1";
+ const string ReviewedVersion = "0.2.8";
+ const string ReviewedSha256 = "0133b4acdab3524d390be7a64fec42f20470a0bb211ebf7b37180abc3e774484";
  [StructLayout(LayoutKind.Sequential)] struct IFace { public int size; public Guid guid; public int flags; public IntPtr reserved; }
  [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid guid);
  [DllImport("hid.dll")] static extern bool HidD_FlushQueue(SafeFileHandle h);
@@ -210,7 +210,7 @@ class KeychronRadioUpdate {
  static void Flash(string path) {
    byte[] fw=File.ReadAllBytes(path);
    string hash; using(var sha=SHA256.Create())hash=BitConverter.ToString(sha.ComputeHash(fw)).Replace("-","").ToLowerInvariant();
-   if(hash!=ReviewedSha256)throw new Exception("Not the reviewed custom 0.2.7 image: "+hash);
+   if(hash!=ReviewedSha256)throw new Exception("Not the reviewed custom "+ReviewedVersion+" image: "+hash);
    if(fw.Length%16!=4 || BitConverter.ToUInt32(fw,24)!=fw.Length || Crc(0xFFFFFFFFU,fw,0,fw.Length)!=0)throw new Exception("Invalid image length/alignment/CRC");
    foreach(int offset in new int[]{0x16BAC,0x16E34,0x16EF9})if(Encoding.ASCII.GetString(fw,offset,5)!=ReviewedVersion)throw new Exception("Wrong embedded version");
    Log("Validated image: "+fw.Length+" bytes, SHA256 "+hash);
@@ -243,10 +243,10 @@ class KeychronRadioUpdate {
    Command(new byte[]{0x66},false); Reply(0x66,3000);
    Log("Radio acknowledged activation; checking running version after reboot"); Thread.Sleep(3200);
    for(int attempt=0;attempt<3;attempt++) {
-     string version=""; try { version=Version(); } catch(TimeoutException) { Log("Radio not ready yet; retrying version query"); } if(version==ReviewedVersion) { Log("SUCCESS: running radio independently reports 0.2.7"); return; }
+     string version=""; try { version=Version(); } catch(TimeoutException) { Log("Radio not ready yet; retrying version query"); } if(version==ReviewedVersion) { Log("SUCCESS: running radio independently reports "+ReviewedVersion); return; }
      Thread.Sleep(3200);
    }
-   throw new Exception("Activation did not produce running version 0.2.7");
+   throw new Exception("Activation did not produce running version "+ReviewedVersion);
  }
  static int Main(string[] args) { try {
    if(args.Length==1 && args[0]=="--self-test") {

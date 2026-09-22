@@ -1,6 +1,6 @@
 # Radio suspend during Bluetooth use — custom 0.2.5
 
-This page records the 0.2.5 suspend implementation. The current **0.2.7** recovery build has exactly the same executable bytes, with three updated version fields and a new checksum. It withdraws the 0.2.6 retention experiment after [idle wake failures](idle-recovery.md). Use 0.2.7 for new builds; the installation evidence below is historical.
+This page records the 0.2.5 suspend implementation. The **0.2.7** recovery build restored those executable bytes after [0.2.6 idle wake failures](idle-recovery.md). Current **0.2.8** additionally corrects [READY handling after retained Caps status](caps-lock-recovery.md); deep retention stays disabled. Use the current images and [update guide](radio-updater.md) for new installations. The image offsets, combinations and installation evidence below describe 0.2.5.
 
 This implements priority 1 of the [Bluetooth power audit](bluetooth-power-audit.md): allow the radio CPU to suspend between required Bluetooth events during typing. The old policy keeps it awake for more than five seconds after HID activity and imposes a further 3.5-second quiet period after SPI commands. The new policy uses actual pending-work checks for a connected Bluetooth link after the keyboard explicitly negotiates the new wake protocol.
 
@@ -47,6 +47,8 @@ For normal SPI transfers, the keyboard selects the radio and holds CS/wake low w
 A timeout sends no SPI data. Keyboard/NKRO/media/system/mouse reports remain in the existing retry buffer with their transaction identity. Control commands use an eight-entry FIFO, drained by the radio task in order; a full FIFO applies backpressure rather than overwriting commands. If the radio stops responding permanently, that backpressure can block further control calls. Pending negotiation and control work prevent STM32 STOP; capability negotiation does not block report delivery, event processing or indications. A failed read returns an empty buffer.
 
 READY does not consume or replace a genuine radio event. GPIO changes are serialized against interrupts, and a separate ownership byte records synthetic assertions. The SPI ISR releases a synthetic READY after the transfer, preserving genuine pending notifications. Before asserting synthetic READY, the patch clears the idle 64-byte SPI TX copy; this makes a read during the short interval between CS release and ISR handling empty, rather than replaying an old ACK. Authoritative vendor status and pending replies are preserved.
+
+The 0.2.8 correction handles a missing case in that original implementation: the vendor read ISR can raise INT while status is still retained for retransmission. When selected, the updated routine asserts READY for that genuine pending status without clearing its TX copy or claiming synthetic ownership. The STM32 also checks the request sequence on report ACKs, since genuine status copying can replay a cached framed ACK. See [the Caps investigation](caps-lock-recovery.md) for the reproductions and paired fixes.
 
 ## Radio checks and exact edits
 

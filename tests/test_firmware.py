@@ -79,6 +79,11 @@ class FirmwareTests(unittest.TestCase):
             self.vendor_test("radio.c", ["lkbt51", "factory_test", "../app/packet", "../app/power"],
                              ["-DDEVICE_VER=0x1234", *endpoint_flags])
 
+    def test_radio_report_delivery(self):
+        for endpoint_flags in ([], ["-DMOUSE_SHARED_EP", "-DKEYBOARD_SHARED_EP"]):
+            self.vendor_test("radio_reports.c", ["wireless", "report_buffer", "lkbt51", "factory_test", "../app/packet"],
+                             endpoint_flags)
+
     def test_transport_regressions(self):
         self.vendor_test("transport.c", ["transport"], ["-DPROTOCOL_CHIBIOS", "-DMOUSE_SHARED_EP", "-DKEYBOARD_SHARED_EP"],
                          scenarios=(("0",), ("1",), ("2",)))

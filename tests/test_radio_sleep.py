@@ -118,6 +118,25 @@ class SleepTests(unittest.TestCase):
         cpu = self.cpu(); cpu.ram[sleep.OWN_READY] = 1; cpu.ram[sleep.GPIO_OUT] = 0
         self.run_code(cpu, 'spi_irq'); self.assertEqual(cpu.read(sleep.GPIO_OUT, 1), 4)
 
+    def test_ready_after_reading_retained_status(self):
+        # Reading a vendor LED/interval notification raises INT before its
+        # repeat counter expires. Pending status does not imply INT is low.
+        for pending in ('status', 'repeat'):
+            for selected in (False, True):
+                cpu = self.cpu()
+                cpu.ram[sleep.GPIO_IN] = 4 if selected else 6
+                if pending == 'status':
+                    cpu.write(0x8441EC, 0x844160, 4)
+                    cpu.ram[0x844161] = 2
+                else:
+                    cpu.ram[0x8441F5] = 2
+                cpu.write(0x847F00, int.from_bytes(bytes(range(64)), 'little'), 64)
+                before = cpu.read(0x847F00, 64)
+                self.run_code(cpu, 'ready')
+                self.assertEqual(cpu.read(sleep.GPIO_OUT, 1), 0 if selected else 4)
+                self.assertEqual(cpu.read(sleep.OWN_READY, 1), 0)
+                self.assertEqual(cpu.read(0x847F00, 64), before)
+
     def test_new_activity_precedes_controller_sleep(self):
         cpu = self.cpu(); cpu.activity = 1; cpu.mask = 3; cpu.latency = 30
         result = self.run_code(cpu, 'activity')

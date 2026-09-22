@@ -133,12 +133,18 @@ def build(base, *, experimental_retention=False):
     c.literal(3, 0x844148); c.load(3, 3); c.imm(0, 0)
     for offset in range(0, 64, 4): c.store(0, 3, offset)
     c.imm(0, 1); c.store(0, 6, 1, 1)
+    c.label("ready_assert")
     c.literal(3, GPIO_OUT); c.load(0, 3, size=1); c.imm(1, 4); c.bic(0, 1); c.store(0, 3, size=1)
     c.jump("ready_done")
     c.label("ready_release")
     c.load(0, 6, 1, 1); c.cmp(0, 0); c.jump("ready_done", "eq")
     c.literal(3, GPIO_OUT); c.load(0, 3, size=1); c.imm(1, 4); c.bitor(0, 1); c.store(0, 3, size=1)
     c.label("ready_vendor"); c.imm(0, 0); c.store(0, 6, 1, 1)
+    # The read ISR raises INT even while LED/interval status is retained for
+    # 300 ms retries. Pending vendor data therefore need not assert READY.
+    # Reassert it when selected, preserving the real TX buffer and ownership.
+    c.literal(3, GPIO_IN); c.load(0, 3, size=1); c.imm(1, 2); c.bitand(0, 1)
+    c.jump("ready_assert", "eq")
     c.label("ready_done"); c.store(5, 4, size=1); c.pop(0x70); c.end()
 
     c.label("activity")

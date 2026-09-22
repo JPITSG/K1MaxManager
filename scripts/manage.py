@@ -214,8 +214,8 @@ def build(args):
     (dist / "size.txt").write_text(size)
     packages = run([venv_bin("python"), "-m", "pip", "freeze"], capture=True).splitlines()
     manifest = {"target": TARGET, "keymap": "default", "connection_idle_seconds": 86400,
-                "radio_requirement": {"firmware": "keychron_spi_tmode_fw0.2.7_idle24h.bin",
-                                      "sha256": "ada0b3c3ffe9afa9f8d5cb71f84619005cf518e5b116a27be2a159aa0b943ac1",
+                "radio_requirement": {"firmware": "keychron_spi_tmode_fw0.2.8_idle24h.bin",
+                                      "sha256": "0133b4acdab3524d390be7a64fec42f20470a0bb211ebf7b37180abc3e774484",
                                       "config_marker_hex": "2448", "wire_timeout": 43200,
                                       "seconds_per_unit": 2, "stock_radio_idle_seconds": 43200,
                                       "sleep_protocol": "K1PM/2", "active_suspend_requires_negotiation": True},

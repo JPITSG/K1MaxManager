@@ -4,9 +4,9 @@ A dedicated firmware project for the **Keychron K1 Max, ANSI, RGB, 87-key** keyb
 
 This is a QMK/ChibiOS-based port. It uses the existing LKBT51 radio module and retains the hardware support needed for USB, Bluetooth, 2.4 GHz, EEPROM, RGB effects, and factory recovery. A separate, version-locked binary patch extends the radio timeout; the keyboard and radio images target different chips. The parity baseline is the supplied source revision `dc3202d`; see [feature parity](docs/features.md) for exactly what is carried over.
 
-Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md), and [prompt return to STOP after background radio wakes](docs/background-wake.md). RGB features and the 24-hour timeout remain available; custom radio 0.2.7 keeps ordinary Bluetooth suspend and withdraws the experimental deep-retention path after [idle wake failures](docs/idle-recovery.md).
+Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md), and [prompt return to STOP after background radio wakes](docs/background-wake.md). RGB features and the 24-hour timeout remain available. Custom radio 0.2.8 corrects [READY stalls after Caps feedback](docs/caps-lock-recovery.md), with matching keyboard fixes for stale acknowledgments and rejected reports. It keeps ordinary Bluetooth suspend; experimental deep retention remains withdrawn after [idle wake failures](docs/idle-recovery.md).
 
-The firmware builds and has automated host regression coverage. **Radio 0.2.6 is withdrawn following reproducible idle wake failures. The 0.2.7 recovery build restores the earlier suspend-only executable, passed installation/version verification, and resolved the reported failure in repeated short idle/wake tests. Extended idle and battery measurements remain outstanding.** See [validation](docs/validation.md) before treating an image as a hardware-tested release.
+The firmware builds and has automated host regression coverage. **The current Caps/report-delivery corrections pass 43 test groups but await physical installation and verification. Radio 0.2.6 remains withdrawn. The earlier 0.2.7 recovery build passed installation/version verification and repeated short idle/wake tests; extended idle and battery measurements remain outstanding.** See [validation](docs/validation.md) before treating an image as a hardware-tested release.
 
 ## Build
 
@@ -43,7 +43,7 @@ An existing clone can optionally accelerate the **initial** setup: `python3 scri
 Outputs in `dist/`:
 
 - `k1max_ansi_rgb.bin`: firmware, with vector and DFU checksum checks.
-- `keychron_spi_tmode_fw0.2.7_idle24h.bin`: separate radio firmware with the 24-hour timeout, opt-in ordinary Bluetooth suspend; see [reproduction](docs/radio-timeout.md) and [the sleep change](docs/radio-sleep.md).
+- `keychron_spi_tmode_fw0.2.8_idle24h.bin`: separate radio firmware with the 24-hour timeout, opt-in ordinary Bluetooth suspend and corrected READY handling; see [reproduction](docs/radio-timeout.md) and [the Caps correction](docs/caps-lock-recovery.md).
 - `.elf` and `.map`: keyboard inspection/debugging artifacts.
 - `.json`: VIA definition; `manifest.json`, `SHA256SUMS`, and `size.txt`: build provenance and sizes.
 

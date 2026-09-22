@@ -165,6 +165,8 @@ static struct {
     bool ack;
 } control_queue[CONTROL_QUEUE_SIZE];
 static uint8_t control_head, control_count;
+static uint8_t report_sequence;
+static bool report_sent;
 
 /* Explicitly armed USB diagnostics only: retain the next four SPI reads.
  * Nothing is captured during normal keyboard use or written to EEPROM. */
@@ -185,6 +187,8 @@ static void sleep_protocol_reset(void) {
     ready_handshake = false;
     sleep_phase = sleep_attempts = 0;
     control_head = control_count = 0;
+    report_sequence = 0;
+    report_sent = false;
 }
 
 // clang-format off
@@ -425,12 +429,14 @@ static void sleep_protocol_task(void) {
 
 static void lkbt51_send_report(uint8_t *data, uint8_t len) {
     if (update_maintenance) return;
-    static uint8_t sequence;
     /* Retrying a relative mouse report must not invent a new transaction.
      * Interleaved battery/control commands have their own sequence state. */
-    if (!report_buffer_is_retry() || !sequence) sequence = lkbt51_next_sequence();
+    if (!report_buffer_is_retry() || !report_sequence) {
+        report_sequence = lkbt51_next_sequence();
+        report_sent = false;
+    }
     if (control_count) return; // Existing report queue retries after controls drain.
-    lkbt51_send_frame(data, len, true, sequence);
+    if (lkbt51_send_frame(data, len, true, report_sequence)) report_sent = true;
 }
 
 /* The SPI preamble occupies four bytes in addition to the radio data.
@@ -801,17 +807,29 @@ static void ack_handler(uint8_t* data, uint8_t len) {
         case LKBT51_CMD_SEND_MOUSE: type = REPORT_TYPE_MOUSE; break;
         default: return;
     }
-    if (report_buffer_pending_type() != type) return;
+    /* A status notification can contain a cached ACK for an older report.
+     * data[0] echoes the request ID; the outer frame ID belongs to the radio. */
+    if (!report_sent || data[0] != report_sequence || report_buffer_pending_type() != type) return;
     switch (data[2]) {
         case ACK_SUCCESS:
+            report_sequence = 0;
+            report_sent = false;
             report_buffer_set_retry(0);
             report_buffer_set_inverval(connection_interval);
             break;
         case ACK_FIFO_HALF_WARNING:
+            report_sequence = 0;
+            report_sent = false;
             report_buffer_set_retry(0);
             report_buffer_set_inverval(connection_interval + 5);
             break;
         case ACK_FIFO_FULL_ERROR:
+            /* Vendor dispatch remembers even a rejected request ID. Reusing
+             * it gets a duplicate SUCCESS without ever enqueueing the data.
+             * Only an explicit rejection permits a new ID; lost ACKs and
+             * READY timeouts retain identity to avoid duplicate mouse motion. */
+            report_sequence = 0;
+            report_sent = false;
             report_buffer_set_inverval(connection_interval + 10);
             break;
         default:

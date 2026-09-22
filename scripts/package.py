@@ -31,7 +31,7 @@ checksums = destination.parent / "SHA256SUMS"
 existing = checksums.read_text().splitlines() if checksums.exists() else []
 existing = [line for line in existing if line.split()[-1] != destination.name]
 existing.append(hashlib.sha256(destination.read_bytes()).hexdigest() + "  " + destination.name)
-for artifact in sorted(destination.parent.glob("keychron_spi_tmode_fw0.2.7_idle24h.*")):
+for artifact in sorted(destination.parent.glob("keychron_spi_tmode_fw0.2.8_idle24h.*")):
     if artifact.suffix not in (".bin", ".json"): continue
     existing = [line for line in existing if line.split()[-1] != artifact.name]
     existing.append(hashlib.sha256(artifact.read_bytes()).hexdigest() + "  " + artifact.name)
