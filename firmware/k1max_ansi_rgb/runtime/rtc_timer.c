@@ -41,4 +41,19 @@ uint32_t rtc_timer_elapsed_ms(uint32_t last) {
     return k1_rtc_elapsed(rtc_timer_read_ms(), last);
 }
 
+uint32_t rtc_timer_read32(void) {
+    RTCDateTime tm;
+    rtcGetTime(&RTCD1, &tm);
+
+    /* Gregorian day count with March as month zero. Include the date so a
+     * full day in STOP cannot look like zero elapsed time. The epoch is
+     * immaterial: callers subtract unsigned timestamps, like timer_read32. */
+    uint32_t year = tm.year + 1980U;
+    year -= tm.month <= 2;
+    uint32_t month = tm.month > 2 ? tm.month - 3 : tm.month + 9;
+    uint32_t days = 365U * year + year / 4 - year / 100 + year / 400 +
+                    (153U * month + 2) / 5 + tm.day;
+    return days * 86400000UL + tm.millisecond;
+}
+
 #endif

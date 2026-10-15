@@ -84,6 +84,13 @@ class FirmwareTests(unittest.TestCase):
             self.vendor_test("radio_reports.c", ["wireless", "report_buffer", "lkbt51", "factory_test", "../app/packet"],
                              endpoint_flags)
 
+    def test_radio_reconnect_recovery(self):
+        self.vendor_test("radio_reconnect.c",
+                         ["wireless", "report_buffer", "lkbt51", "factory_test", "rtc_timer", "../app/packet", "../app/pairing"],
+                         ["-DHAL_USE_RTC=1", '-DPRODUCT="Keychron K1 Max"', "-DPRODUCT_ID=0x0A10"],
+                         scenarios=tuple((case,) for case in
+                                         ("normal", "silent", "sleep", "boot", "day", "slow", "duplicate", "fast-clock", "startup", "calendar")))
+
     def test_transport_regressions(self):
         self.vendor_test("transport.c", ["transport"], ["-DPROTOCOL_CHIBIOS", "-DMOUSE_SHARED_EP", "-DKEYBOARD_SHARED_EP"],
                          scenarios=(("0",), ("1",), ("2",)))

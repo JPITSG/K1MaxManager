@@ -74,6 +74,8 @@ bool wireless_event_enqueue(wireless_event_t event);
 
 void wireless_connect(void);
 void wireless_connect_ex(uint8_t host_idx, uint16_t timeout);
+/* Radio driver notification after a CONNECT command is written over SPI. */
+void wireless_connect_sent(void);
 void wireless_disconnect(void);
 void wireless_release_all(void);
 bool wireless_flush(uint16_t timeout);

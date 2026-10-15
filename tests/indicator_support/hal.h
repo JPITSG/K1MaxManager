@@ -56,6 +56,7 @@ void palSetLineCallbackI(uint8_t pin, palcallback_t cb, void *arg);
 typedef struct { uint32_t year, month, day, dayofweek, millisecond, dstflag; } RTCDateTime;
 extern int RTCD1;
 void rtcGetTime(int *driver, RTCDateTime *time);
+void rtcSetTime(int *driver, const RTCDateTime *time);
 void halInit(void);
 void stm32_clock_init(void);
 extern struct test_scb { uint32_t SCR; } test_scb;

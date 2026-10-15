@@ -366,6 +366,7 @@ static bool lkbt51_send_frame(uint8_t* payload, uint8_t len, bool ack_enable, ui
     diagnostic_last_command = payload[0];
     diagnostic_last_sequence = sn;
     ++diagnostic_sends;
+    if (payload[0] == LKBT51_CMD_CONNECT) wireless_connect_sent();
     /* 0x62 only selects encryption and must retain READY. Actual DFU start
      * (0x63) sets the OTA guard and selects the vendor's dedicated update loop,
      * which does not publish synthetic READY. Start itself still waits for

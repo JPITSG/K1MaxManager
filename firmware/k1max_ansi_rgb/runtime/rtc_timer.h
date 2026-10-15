@@ -29,6 +29,8 @@ void     rtc_timer_init(void);
 void     rtc_timer_clear(void);
 uint32_t rtc_timer_read_ms(void);
 uint32_t rtc_timer_elapsed_ms(uint32_t last);
+/* Date-aware milliseconds, wrapping at UINT32_MAX rather than midnight. */
+uint32_t rtc_timer_read32(void);
 
 #ifdef __cplusplus
 }

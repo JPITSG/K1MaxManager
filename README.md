@@ -6,7 +6,9 @@ This is a QMK/ChibiOS-based port. It uses the existing LKBT51 radio module and r
 
 Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md), and [prompt return to STOP after background radio wakes](docs/background-wake.md). RGB features and the 24-hour timeout remain available. Custom radio 0.2.8 corrects [READY stalls after Caps feedback](docs/caps-lock-recovery.md), with matching keyboard fixes for stale acknowledgments and rejected reports. It keeps ordinary Bluetooth suspend; experimental deep retention remains withdrawn after [idle wake failures](docs/idle-recovery.md).
 
-The firmware builds and has automated host regression coverage. **The current Caps/report-delivery corrections pass 43 test groups but await physical installation and verification. Radio 0.2.6 remains withdrawn. The earlier 0.2.7 recovery build passed installation/version verification and repeated short idle/wake tests; extended idle and battery measurements remain outstanding.** See [validation](docs/validation.md) before treating an image as a hardware-tested release.
+The keyboard also has [bounded, keypress-driven reconnect recovery](docs/reconnect-recovery.md) when a radio attempt ends in sleep or its final notification is missed. The retry deadline continues through MCU STOP; ordinary connected use adds no periodic work. This correction requires only the keyboard image and keeps custom radio 0.2.8.
+
+The firmware builds and has automated host regression coverage. **The current reconnect correction passes 44 test groups but awaits physical installation and verification. Radio 0.2.6 remains withdrawn. The earlier 0.2.7 recovery build passed installation/version verification and repeated short idle/wake tests; extended idle and battery measurements remain outstanding.** See [validation](docs/validation.md) before treating an image as a hardware-tested release.
 
 ## Build
 

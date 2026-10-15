@@ -3,13 +3,14 @@
 #include "wireless.h"
 #include "report_buffer.h"
 #include "transport.h"
+#include "policy.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 static uint32_t now = 100;
 static unsigned connects, keyboards, nkros, pressed;
-static bool busy, io_busy;
+static bool busy, io_busy, critical;
 static bool radio_irq;
 static unsigned stop_checks, activity_resets;
 static bool auto_ack;
@@ -24,7 +25,7 @@ extern void wireless_event_task(void);
 static bool capture_burst;
 static uint8_t burst_keys[256];
 static unsigned burst_received;
-static void connect_cb(uint8_t host, uint16_t timeout) { ++connects; }
+static void connect_cb(uint8_t host, uint16_t timeout) { ++connects; wireless_connect_sent(); }
 static void keyboard_cb(uint8_t *data) {
     if (capture_burst && !report_buffer_is_retry()) {
         assert(burst_received<ARRAY_SIZE(burst_keys));
@@ -56,7 +57,7 @@ uint32_t timer_read32(void) { return now; }
 uint32_t timer_elapsed32(uint32_t then) { return now - then; }
 void wait_ms(uint16_t value) { now += value; }
 transport_t get_transport(void) { return TRANSPORT_BLUETOOTH; }
-bool battery_is_critical_low(void) { return false; }
+bool battery_is_critical_low(void) { return critical; }
 bool battery_is_empty(void) { return false; }
 uint8_t battery_get_percentage(void) { return 80; }
 void battery_init(void) {}
@@ -139,6 +140,70 @@ static void reconnect_test(void) {
     before=connects; event(EVT_DISCONNECTED,1); now=200; wireless_driver.send_keyboard(&key);
     assert(connects==before); now=500; wireless_driver.send_keyboard(&key); assert(connects==before+1);
     busy=true; wireless_task(); busy=false; // Pending asynchronous wake keeps MCU awake.
+}
+
+static void reconnect_recovery_test(void) {
+    const uint32_t window = K1_RECONNECT_SECONDS * 1000UL + K1_RECONNECT_GRACE_MS;
+    report_keyboard_t key={.keys={KC_A}}, release={0};
+    wireless_init(); now=10000;
+    unsigned before=connects;
+    wireless_driver.send_keyboard(&key);
+    assert(connects==before+1);
+    uint32_t started=now;
+    now+=window/2; event(EVT_RECONNECTING,1);
+    now=started+window-1; wireless_driver.send_keyboard(&key);
+    assert(connects==before+1); // A valid attempt and repeated status retain the deadline.
+    ++now; wireless_driver.send_keyboard(&key);
+    assert(connects==before+2); // Missing terminal event cannot block all future keys.
+
+    before=connects; now+=100; event(EVT_SLEEP,1);
+    assert(wireless_get_state()==WT_SUSPEND); assert_cleared();
+    wireless_driver.send_keyboard(&key); assert(connects==before);
+    now+=900; wireless_driver.send_keyboard(&release); assert(connects==before);
+    wireless_driver.send_keyboard(&key); assert(connects==before+1);
+
+    // Neither elapsed time, task polling nor empty releases initiate a retry.
+    before=connects;
+    for(unsigned i=0;i<60;i++) {
+        now+=1000; wireless_driver.send_keyboard(&release); wireless_task();
+    }
+    assert(connects==before);
+    // A wake or queued control still owns the attempt. Its eventual send starts
+    // a fresh, complete window even if READY took much longer than six seconds.
+    busy=true; wireless_driver.send_keyboard(&key); busy=false;
+    io_busy=true; wireless_driver.send_keyboard(&key); io_busy=false;
+    assert(connects==before);
+    wireless_connect_sent(); started=now;
+    now=started+window-1; wireless_driver.send_keyboard(&key); assert(connects==before);
+    ++now; wireless_driver.send_keyboard(&key); assert(connects==before+1);
+
+    // Explicit host/slider requests also have a deadline and honor a nondefault timeout.
+    now+=100; wireless_connect_ex(2,30); before=connects; started=now;
+    now+=window; wireless_driver.send_keyboard(&key); assert(connects==before);
+    now=started+30000+K1_RECONNECT_GRACE_MS-1;
+    wireless_driver.send_keyboard(&key); assert(connects==before);
+    ++now; wireless_driver.send_keyboard(&key); assert(connects==before+1);
+
+    // A reconnect initiated by the radio receives its own bounded window.
+    event(EVT_DISCONNECTED,1); now+=1000; event(EVT_RECONNECTING,1);
+    before=connects; started=now;
+    now+=window-1; wireless_driver.send_keyboard(&key); assert(connects==before);
+    ++now; wireless_driver.send_keyboard(&key); assert(connects==before+1);
+
+    // The no-RTC fallback handles UINT32 rollover without premature retries.
+    now=UINT32_MAX-window/2; wireless_connect_ex(30,0);
+    before=connects; started=now;
+    now=started+window-1; wireless_driver.send_keyboard(&key); assert(connects==before);
+    ++now; wireless_driver.send_keyboard(&key); assert(connects==before+1);
+
+    critical=true; now+=window; before=connects;
+    wireless_driver.send_keyboard(&key); assert(connects==before); critical=false;
+    const event_type_t protected_states[]={EVT_RESET,EVT_DISCOVERABLE,EVT_CONNECTED};
+    for(unsigned i=0;i<ARRAY_SIZE(protected_states);i++) {
+        event(protected_states[i],1); now+=window;
+        wireless_driver.send_keyboard(&key); assert(connects==before);
+    }
+    drain();
 }
 
 static void negotiation_does_not_block_input_test(void) {
@@ -233,7 +298,7 @@ static void burst_test(unsigned capacity) {
 }
 int main(int argc, char **argv) {
     if(argc==2) { wireless_init(); burst_test((unsigned)atoi(argv[1])); return 0; }
-    wireless_init(); stale_reports_test(); reconnect_test(); negotiation_does_not_block_input_test(); pincode_test();
+    wireless_init(); stale_reports_test(); reconnect_test(); reconnect_recovery_test(); negotiation_does_not_block_input_test(); pincode_test();
     event(EVT_CONNECTED,1); drain();
     report_keyboard_t key={.keys={KC_A}};
     report_mouse_t mouse={.buttons=1};

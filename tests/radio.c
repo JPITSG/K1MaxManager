@@ -56,6 +56,7 @@ void raw_hid_send(uint8_t *data, uint8_t length) {
     assert(length==RAW_EPSIZE); memcpy(hid,data,length); ++hid_sends;
 }
 bool wireless_event_enqueue(wireless_event_t event) { last_event=event.evt_type; return true; }
+void wireless_connect_sent(void) {}
 void battery_calculate_voltage(bool from_radio, uint16_t value) { assert(from_radio && value==1700); ++voltage_samples; }
 void report_buffer_set_retry(uint8_t count) { retries=count; }
 void report_buffer_set_inverval(uint8_t value) { interval=value; }

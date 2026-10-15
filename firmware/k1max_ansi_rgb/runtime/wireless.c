@@ -25,6 +25,7 @@
 #include "keychron_wireless_common.h"
 #include "keychron_task.h"
 #include "lkbt51.h"
+#include "policy.h"
 
 extern uint8_t         pairing_indication;
 extern host_driver_t   chibios_driver;
@@ -40,6 +41,7 @@ static wt_state_t wireless_state           = WT_RESET;
 static bool       pincodeEntry             = false;
 static bool       reconnect_requested;
 static uint32_t   reconnect_time;
+static uint32_t   reconnect_timeout;
 uint8_t           wireless_report_protocol = true;
 
 /* declarations */
@@ -147,14 +149,42 @@ void wireless_pairing_ex(uint8_t host_idx, void *param) {
 /*
  * Initiate connection request to paired host
  */
+static uint32_t reconnect_clock(void) {
+#if HAL_USE_RTC
+    /* QMK's timer stops in MCU STOP; the radio's connection timer does not. */
+    return rtc_timer_read32();
+#else
+    return timer_read32();
+#endif
+}
+
+static void reconnect_begin(uint16_t timeout) {
+    reconnect_requested = true;
+    reconnect_time = reconnect_clock();
+    reconnect_timeout = (uint32_t)(timeout ? timeout : K1_RECONNECT_SECONDS) * 1000 + K1_RECONNECT_GRACE_MS;
+}
+
+void wireless_connect_sent(void) {
+    /* A deferred wake or queued SPI write must not consume the radio's
+     * attempt window before CONNECT has actually reached the interface. */
+    if (wireless_state == WT_RECONNECTING) reconnect_time = reconnect_clock();
+}
+
 void wireless_connect(void) {
     /*  Work around empty report after wakeup, which leads to reconneect/disconnected loop */
     if (battery_is_critical_low() || timer_read32() == 0) return;
-    if (wireless_state == WT_RESET || wireless_state == WT_CONNECTED ||
-        wireless_state == WT_RECONNECTING || wireless_state == WT_PARING) return;
-    if (reconnect_requested && timer_elapsed32(reconnect_time) < 1000) return;
-    reconnect_requested = true;
-    reconnect_time = timer_read32();
+    if (wireless_state == WT_RESET || wireless_state == WT_CONNECTED || wireless_state == WT_PARING) return;
+    /* Do not retry an attempt whose wake, configuration or SPI write is still
+     * pending. Initial requests may queue behind boot configuration as before. */
+    if (wireless_state == WT_RECONNECTING && (lkbt51_connect_pending() || lkbt51_io_pending())) return;
+    uint32_t wait = wireless_state == WT_RECONNECTING ? reconnect_timeout : 1000;
+#if HAL_USE_RTC
+    /* This board clocks RTC from uncalibrated LSI (up to 47 kHz), divided by
+     * 32768. Allow 50% so even a fast RTC preserves the full radio window. */
+    wait += wait / 2;
+#endif
+    if (reconnect_requested && (uint32_t)(reconnect_clock() - reconnect_time) < wait) return;
+    reconnect_begin(0);
     wireless_exit_bluetooth_pin_code_entry();
     report_buffer_init();
     wireless_state = WT_RECONNECTING;
@@ -177,6 +207,7 @@ void wireless_connect_ex(uint8_t host_idx, uint16_t timeout) {
     }
     wireless_exit_bluetooth_pin_code_entry();
     report_buffer_init();
+    reconnect_begin(timeout);
     wireless_state = WT_RECONNECTING;
     if (wireless_transport.connect_ex) wireless_transport.connect_ex(host_idx, timeout);
 }
@@ -224,6 +255,9 @@ static void wireless_enter_reconnecting(uint8_t host_idx) {
     report_buffer_init();
 
     kc_printf("wireless_reconnecting %d\n\r", host_idx);
+    /* A radio-initiated attempt gets a deadline too. Repeated status packets
+     * for the same attempt must not postpone recovery indefinitely. */
+    if (wireless_state != WT_RECONNECTING) reconnect_begin(0);
     wireless_state = WT_RECONNECTING;
     indicator_set(wireless_state, host_idx);
     wireless_enter_reconnecting_kb(host_idx);
@@ -330,7 +364,7 @@ static void wireless_enter_sleep(void) {
     led_state = 0;
     report_buffer_init();
 
-    if (wireless_state == WT_CONNECTED || wireless_state == WT_PARING) {
+    if (wireless_state == WT_CONNECTED || wireless_state == WT_PARING || wireless_state == WT_RECONNECTING) {
         wireless_state = WT_SUSPEND;
         kc_printf("WT_SUSPEND\n\r");
         lpm_timer_reset();
