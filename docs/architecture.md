@@ -44,6 +44,10 @@ Battery RGB compensation uses the 60 mV trim and the last successfully displayed
 
 Battery request timing uses wrap-safe MCU ticks and runs only in an eligible wireless state. The first request after boot/wake is immediately due; subsequent requests retain the 200 ms startup and 3 s normal intervals. Battery polling never reads the RTC. Low-battery blink timing still uses it to account for time across sleep and midnight.
 
+## Windows updater
+
+`updater/core` is portable C: STM32 DfuSe flashing (erase, address-pointer writes, full read-back, leave), the radio maintenance protocol ported from `scripts/KeychronRadioUpdate.cs`, and image/version checks. `updater/win` is the Win32 front end and USB access. `scripts/build_updater.py` embeds the current images and their identities as resources and links one static executable. The keyboard version is QMK `usb.device_version` (USB bcdDevice); the radio version is `REPORTED_VERSION` in `scripts/patch_radio.py`. See [the updater guide](windows-updater.md) and [AGENTS.md](../AGENTS.md) for the versioning workflow.
+
 ## Future changes
 
 Change policy in `app/policy.h`, controls in `app/lighting.c`, visual hints in `app/hints.c`, and assignments in the keymap. Keep production state logic host-testable and extend the regression cases for changed behavior. Run setup/build before the LED-driver host test, since it compiles the patched dependency itself.

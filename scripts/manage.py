@@ -171,6 +171,20 @@ def prepare_overlay():
     shutil.copytree(ROOT / "firmware" / TARGET, destination)
 
 
+def firmware_inputs():
+    """Every file that determines the keyboard image (recorded as source_sha256)."""
+    inputs = [p for folder in ("firmware", "patches") for p in (ROOT / folder).rglob("*") if p.is_file()]
+    inputs += [ROOT / "dependencies.lock.json", ROOT / "requirements-build.txt", Path(__file__).resolve(),
+               ROOT / "scripts/patch_radio.py", ROOT / "scripts/radio_sleep.py",
+               ROOT / "scripts/radio_retention.py", ROOT / "via/k1max_ansi_rgb.json"]
+    return inputs
+
+
+def keyboard_version():
+    """Keyboard firmware version: QMK usb.device_version, the USB bcdDevice."""
+    return json.loads((ROOT / "firmware" / TARGET / "keyboard.json").read_text())["usb"]["device_version"]
+
+
 def build(args):
     if not venv_bin("qmk").exists() or not (QMK / ".git").exists():
         raise RuntimeError("Run python3 scripts/manage.py setup first")
@@ -179,11 +193,7 @@ def build(args):
     if any(char.isspace() for char in str(QMK)):
         raise RuntimeError("QMK requires the project checkout path to contain no whitespace")
     prepare_overlay()
-    inputs = [p for folder in ("firmware", "patches") for p in (ROOT / folder).rglob("*") if p.is_file()]
-    inputs += [ROOT / "dependencies.lock.json", ROOT / "requirements-build.txt", Path(__file__),
-               ROOT / "scripts/patch_radio.py", ROOT / "scripts/radio_sleep.py",
-               ROOT / "scripts/radio_retention.py", ROOT / "via/k1max_ansi_rgb.json"]
-    source_hash = file_digest(inputs)
+    source_hash = file_digest(firmware_inputs())
     stamp = ROOT / "build/inputs.json"
     signature = {"source_sha256": source_hash, "compiler": compiler, "compiler_version": version}
     if not stamp.exists() or json.loads(stamp.read_text()) != signature:
@@ -213,9 +223,12 @@ def build(args):
     size = run([size_tool, "-A", dist / f"{TARGET}.elf"], capture=True)
     (dist / "size.txt").write_text(size)
     packages = run([venv_bin("python"), "-m", "pip", "freeze"], capture=True).splitlines()
-    manifest = {"target": TARGET, "keymap": "default", "connection_idle_seconds": 86400,
-                "radio_requirement": {"firmware": "keychron_spi_tmode_fw0.2.8_idle24h.bin",
-                                      "sha256": "0133b4acdab3524d390be7a64fec42f20470a0bb211ebf7b37180abc3e774484",
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import patch_radio
+    manifest = {"target": TARGET, "keymap": "default", "keyboard_version": keyboard_version(),
+                "connection_idle_seconds": 86400,
+                "radio_requirement": {"firmware": patch_radio.OUTPUT_NAME, "version": patch_radio.REPORTED_VERSION.decode(),
+                                      "sha256": patch_radio.OUTPUT_SHA256,
                                       "config_marker_hex": "2448", "wire_timeout": 43200,
                                       "seconds_per_unit": 2, "stock_radio_idle_seconds": 43200,
                                       "sleep_protocol": "K1PM/2", "active_suspend_requires_negotiation": True},

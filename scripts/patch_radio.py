@@ -16,10 +16,12 @@ ORIGINAL_NAME = "keychron_spi_tmode_fw0.2.2_2505221606.bin"
 ORIGINAL_URL = "https://cdn.shopify.com/s/files/1/0059/0630/1017/files/" + ORIGINAL_NAME
 ORIGINAL_SHA256 = "7207a5cdc7e339d5852aa3f03d70f179b5e0999c7722123e4bbeca898976e025"
 ORIGINAL_SIZE = 98468
-OUTPUT_NAME = "keychron_spi_tmode_fw0.2.8_idle24h.bin"
-OUTPUT_SHA256 = "0133b4acdab3524d390be7a64fec42f20470a0bb211ebf7b37180abc3e774484"
 ORIGINAL_VERSION = b"0.2.2"
+# Radio version: bump by 0.0.1 for every radio change (see AGENTS.md). Exactly
+# five ASCII bytes at fixed offsets, so each component is one digit.
 REPORTED_VERSION = b"0.2.8"  # Retained-status READY correction, not a vendor update.
+OUTPUT_NAME = f"keychron_spi_tmode_fw{REPORTED_VERSION.decode()}_idle24h.bin"
+OUTPUT_SHA256 = "0133b4acdab3524d390be7a64fec42f20470a0bb211ebf7b37180abc3e774484"
 # Bluetooth information value, module/version replies, KCFWID tag 0x02.
 VERSION_OFFSETS = (0x16BAC, 0x16E34, 0x16EF9)
 GETTER = 0xCC3C
@@ -84,7 +86,7 @@ def patch_image(original):
     patched.extend(struct.pack("<I", zlib.crc32(patched) ^ 0xFFFFFFFF))
     validate_image(patched)
     if sha256(patched) != OUTPUT_SHA256:
-        raise ValueError("Patched image does not match the reviewed output SHA-256")
+        raise ValueError(f"Patched image SHA-256 {sha256(patched)} does not match the reviewed OUTPUT_SHA256")
     return bytes(patched)
 
 

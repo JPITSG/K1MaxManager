@@ -4,12 +4,14 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 epoch = json.loads((ROOT / "dependencies.lock.json").read_text())["source_date_epoch"]
-names = ["README.md", "LICENSE", "Makefile", "build.sh", ".gitignore", ".gitattributes", "requirements-build.txt",
-         "dependencies.lock.json", "firmware", "scripts", "tests", "patches", "via", "docs", ".github"]
+names = ["README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "Makefile", "build.sh", ".gitignore", ".gitattributes",
+         "requirements-build.txt", "dependencies.lock.json", "firmware", "scripts", "tests", "patches", "via", "docs",
+         "updater", ".github"]
 paths = []
 for name in names:
     path = ROOT / name
@@ -31,7 +33,9 @@ checksums = destination.parent / "SHA256SUMS"
 existing = checksums.read_text().splitlines() if checksums.exists() else []
 existing = [line for line in existing if line.split()[-1] != destination.name]
 existing.append(hashlib.sha256(destination.read_bytes()).hexdigest() + "  " + destination.name)
-for artifact in sorted(destination.parent.glob("keychron_spi_tmode_fw0.2.8_idle24h.*")):
+sys.path.insert(0, str(ROOT / "scripts"))
+import patch_radio  # noqa: E402
+for artifact in sorted(destination.parent.glob(Path(patch_radio.OUTPUT_NAME).stem + ".*")):
     if artifact.suffix not in (".bin", ".json"): continue
     existing = [line for line in existing if line.split()[-1] != artifact.name]
     existing.append(hashlib.sha256(artifact.read_bytes()).hexdigest() + "  " + artifact.name)

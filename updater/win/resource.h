@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#define IDI_APP 1
+#define IDR_KEYBOARD_IMAGE 101
+#define IDR_RADIO_IMAGE 102

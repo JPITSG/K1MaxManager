@@ -1,0 +1,52 @@
+# Windows updater
+
+`dist/K1MaxUpdater.exe` is a single Windows x64 executable that flashes both chips over USB: the STM32 keyboard firmware through ST's ROM bootloader, and the LKBT51 radio through the keyboard's raw HID bridge. The current keyboard image and the reviewed radio image are embedded in it; it loads no external firmware files. It needs no installation or administrator rights and depends only on Windows 10/11 system DLLs.
+
+Before flashing, the window shows the installed and bundled version of each chip:
+
+| Card | Installed version | Status |
+|---|---|---|
+| Keyboard | USB device version (QMK `usb.device_version`) | Current, Update, DFU ready, Driver needed, Not found |
+| Radio | Queried through the keyboard (command `0x60`), BT mode only | Current, Update, Newer, Switch to BT, No reply |
+
+Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as Update. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
+
+## Keyboard (STM32 DFU)
+
+1. Unplug the USB cable and remove the Space keycap.
+2. Hold the reset button beneath it, plug in USB, release after about 2 s. Holding Esc while plugging in also enters the bootloader, but QMK then resets the keyboard's settings.
+3. The card shows **DFU ready**. Choose whether to keep settings, then **Flash keyboard**.
+
+The updater erases only the sectors the image occupies, writes it with explicit address pointers, reads back everything written and compares it, then leaves DFU so the keyboard restarts. **Keep settings** (default) leaves the 16 KiB QMK settings sector at `0x08004000` untouched, preserving the VIA keymap and lighting; the firmware still resets them itself if their layout is incompatible. Turned off, that sector is erased and verified blank. Full-image tools such as QMK Toolbox overwrite it either way. If a flash is interrupted, enter DFU again and repeat; the bootloader is in ROM.
+
+The bootloader (`STM32 BOOTLOADER`, 0483:DF11) must be bound to Windows' WinUSB driver once per PC. The card then shows **Driver needed**. Without downloads: Device Manager › STM32 BOOTLOADER › Update driver › Browse my computer › Let me pick › Universal Serial Bus devices › WinUsb Device. Zadig (WinUSB) and QMK Toolbox's driver installer also work. The updater does not install drivers or certificates itself.
+
+Before writing, the updater requires exactly one bootloader, a DfuSe (DFU 1.1a) interface whose memory layout starts at `0x08000000` with the settings sector where this board keeps it, and enough writable flash for the image. The image's vectors, DFU suffix target (0483:DF11) and CRC are checked too.
+
+## Radio (LKBT51)
+
+1. Flash the keyboard first if it shows Update. Radio flashing needs keyboard firmware with maintenance protocol 2 (this project's builds since 2026-09-08).
+2. Set the mode switch to **BT** and keep the USB cable connected.
+3. **Flash radio**. The transfer takes about two minutes; do not type, switch modes or unplug.
+
+This is the protocol of the hardware-verified [Windows diagnostic updater](radio-updater.md), ported to C: exclusive maintenance mode, 16-byte indexed blocks with running-CRC acknowledgements and bounded retries, final verification, activation, and a fresh version query after the radio restarts. Maintenance mode is always exited afterwards, including after a failure. It uses a hardware reset, not the pairing-erasing factory reset.
+
+## Logs
+
+The activity panel shows progress. Each session also writes a log, including every raw HID report of a radio transfer, to `%LOCALAPPDATA%\K1MaxUpdater\logs`. Keep logs private if they contain device identifiers.
+
+## Build
+
+```sh
+./build.sh --toolchain /path/to/arm-gnu-toolchain   # keyboard image
+python3 scripts/patch_radio.py --download            # radio image
+python3 scripts/build_updater.py                     # dist/K1MaxUpdater.exe
+```
+
+The build uses the MinGW-w64 x86_64 cross compiler (`--toolchain`, `MINGW_TOOLCHAIN`, `/opt/mingw-w64-gcc-*` or `PATH`) and the project's Pillow for the icon. It refuses to embed a keyboard image older than its sources, a radio image other than the reviewed hash, or versions that do not fit their fields. The executable is statically linked and byte-reproducible; its SHA-256 is added to `dist/SHA256SUMS`. `--preview` builds a variant with fixed UI states and no device access, for screenshots.
+
+`updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
+
+## Verification status
+
+Host tests pass and the interface was rendered under Wine for every state. **The executable has not been run on Windows or against a keyboard.** In particular, opening the bootloader through WinUSB, the HID enumeration of the raw interface, and the timing of real transfers still need a hardware check. The radio protocol itself is the one previously verified with the C# updater.
