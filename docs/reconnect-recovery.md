@@ -35,9 +35,15 @@ the tests establish the software defect, not that final causal link.
   prevents an additional ordinary retry. Repeated reconnect status packets do
   not keep extending the deadline.
 - Reconnect timestamps use the existing RTC, including its calendar date. QMK's
-  timer stops in MCU STOP, and the old RTC time-of-day helper repeats every day;
-  neither alone would measure a full-day sleep correctly. The new unsigned
-  millisecond timestamp handles midnight, month/year boundaries and leap years.
+  timer cannot measure time across MCU STOP (it is frozen through a radio-only
+  wake, and otherwise jumps ahead by about 11.9 hours when `halInit()` restarts
+  TIM2), and the old RTC time-of-day helper repeats every day; neither would
+  measure a full-day sleep correctly. The new unsigned millisecond timestamp
+  handles midnight, month/year boundaries and leap years. Boot programs a valid
+  calendar date so that the hardware's date rollover is defined.
+- Explicit host/slider requests arm the same throttle. The one-time power-on
+  connect that follows module configuration therefore bypasses it; see the
+  [2026-11-09 audit](audit-fixes.md#audit-2026-11-09).
 - The one-second throttle still limits retries after an explicit failure/sleep
   notification, with the same RTC allowance. Empty releases and background task
   polling never initiate a retry. Pairing, PIN entry, critical-battery guards and

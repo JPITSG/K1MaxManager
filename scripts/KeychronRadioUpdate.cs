@@ -43,6 +43,9 @@ class KeychronRadioUpdate {
  }
  static void Send(byte[] raw) { byte[] report=new byte[33]; Array.Copy(raw,0,report,1,raw.Length); Log("TX "+Hex(report)); stream.Write(report,0,33); stream.Flush(); }
  static byte[] Read(int timeout) {
+   // Callers pass a remaining time. If their deadline passes between their
+   // check and this call it is negative: -1 would wait forever, less throws.
+   if(timeout<0)timeout=0;
    byte[] b=new byte[33]; var ar=stream.BeginRead(b,0,b.Length,null,null);
    if(!ar.AsyncWaitHandle.WaitOne(timeout)) { CancelIoEx(handle,IntPtr.Zero); try { stream.EndRead(ar); } catch(IOException) {} catch(OperationCanceledException) {} return null; }
    int n=stream.EndRead(ar); Array.Resize(ref b,n); Log("RX "+Hex(b)); return b;

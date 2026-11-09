@@ -49,8 +49,11 @@ bool indicator_is_running(void) { return indicator; }
 bool report_buffer_is_empty(void) { return queue_empty; }
 uint8_t report_buffer_get_retry(void) { return retry; }
 void lpm_timer_reset(void) {}
-void wireless_connect_ex(uint8_t value,uint16_t timeout_value) { (void)timeout_value; last_connect=value; }
-void wireless_connect(void) { ++connects; }
+// Host 0 is the boot fallback's request; nonzero hosts are explicit selections.
+void wireless_connect_ex(uint8_t value,uint16_t timeout_value) { assert(!timeout_value); if (value) last_connect=value; else ++connects; }
+// The throttled keypress path must not serve the boot fallback: the mode
+// switch's own request has just armed that throttle on real hardware.
+void wireless_connect(void) { assert(!"boot fallback used the throttled keypress reconnect"); }
 void wireless_pairing_ex(uint8_t value,void *param) { (void)param; last_pair=value; }
 void lkbt51_set_local_name(const char *name) { assert(!strcmp(name,PRODUCT)); }
 void lkbt51_set_param(module_param_t *param) { radio=*param; ++param_writes; }

@@ -151,7 +151,10 @@ void wireless_pairing_ex(uint8_t host_idx, void *param) {
  */
 static uint32_t reconnect_clock(void) {
 #if HAL_USE_RTC
-    /* QMK's timer stops in MCU STOP; the radio's connection timer does not. */
+    /* QMK's timer cannot measure time across MCU STOP: it is frozen through a
+     * radio-only wake, and otherwise jumps ahead by a whole 32-bit tick wrap
+     * (about 11.9 hours) when halInit() restarts TIM2 from zero. The radio's
+     * attempt timer and this RTC keep running. */
     return rtc_timer_read32();
 #else
     return timer_read32();

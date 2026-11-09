@@ -67,7 +67,11 @@ void wireless_enter_disconnected_kb(uint8_t host, uint8_t reason) {
          * link drop must not reconfigure the radio or force a reconnect. */
         if (timer_read32() < 1000) {
             lkbt51_param_init();
-            if (get_transport() == TRANSPORT_BLUETOOTH) wireless_connect();
+            /* The mode switch's own request always precedes this event and
+             * has just armed the keypress retry throttle, which would drop a
+             * throttled request here. Connect once the module is configured,
+             * unconditionally, as the vendor firmware does. */
+            if (get_transport() == TRANSPORT_BLUETOOTH) wireless_connect_ex(0, 0);
         }
     }
 }

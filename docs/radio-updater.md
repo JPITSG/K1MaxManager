@@ -72,7 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1 -
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1 -ResetRadio
 ```
 
-Older keyboard builds without diagnostics time out on these actions. The current keyboard build is **97,904 bytes**; identity is recorded in the generated manifest. Tests cover capture bounds, disarming, retained-frame integrity, invalid requests, reset/maintenance gating, isolated updater traffic, vendor status acknowledgements, no repeated OTA wake pulse, lease renewal and timer wrap, USB removal, idempotent cleanup, and restoration of normal power negotiation.
+Older keyboard builds without diagnostics time out on these actions. The current keyboard build's size and identity are recorded in the generated manifest. Tests cover capture bounds, disarming, retained-frame integrity, invalid requests, reset/maintenance gating, isolated updater traffic, vendor status acknowledgements, no repeated OTA wake pulse, lease renewal and timer wrap, USB removal, idempotent cleanup, and restoration of normal power negotiation.
 
 ## Keyboard READY transition correction
 

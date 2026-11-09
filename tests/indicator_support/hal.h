@@ -20,7 +20,8 @@
 #define SPI_CR1_BR_1 2
 #define SPI_CR1_BR_0 4
 #define SPI_UNINIT 0
-#define SPI_READY 1
+#define SPI_STOP 1
+#define SPI_READY 2
 #define NO_PIN 255
 #define MATRIX_ROW_PINS {20,21,22,23,24,25}
 #define MATRIX_COL_PINS {30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46}

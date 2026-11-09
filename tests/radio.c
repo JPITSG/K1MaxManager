@@ -15,6 +15,7 @@ static uint32_t now=4000;
 static unsigned waits, sends, hid_sends;
 static bool output=true, input=true, selected, ready_emulation;
 static bool usb_absent;
+static unsigned ready_after_waits; // Nonzero: the radio answers again after this many 1 ms waits.
 static unsigned radio_resets;
 static unsigned ready_delay, select_us, total_us, exchanges;
 static uint8_t sent[68], received[68], hid[RAW_EPSIZE];
@@ -28,7 +29,7 @@ static event_type_t last_event;
 SPIDriver SPID1;
 uint32_t timer_read32(void) { return now; }
 uint32_t timer_elapsed32(uint32_t then) { return now-then; }
-void wait_ms(uint16_t value) { ++waits; now+=value; }
+void wait_ms(uint16_t value) { ++waits; now+=value; if(ready_after_waits && !--ready_after_waits) ready_delay=0; }
 void wait_us(uint16_t value) { select_us+=value; total_us+=value; }
 void gpio_set_pin_output_push_pull(uint8_t pin) {}
 void gpio_set_pin_input_high(uint8_t pin) {}
@@ -38,11 +39,13 @@ void gpio_write_pin(uint8_t pin, bool value) { if(pin==LKBT51_INT_OUTPUT_PIN) ou
 void palWriteLine(uint8_t pin, bool value) { assert(pin==LKBT51_INT_OUTPUT_PIN); output=value; }
 void palSetLineMode(uint8_t pin, unsigned mode) {}
 bool gpio_read_pin(uint8_t pin) { if(pin==USB_POWER_SENSE_PIN)return usb_absent; assert(pin==LKBT51_INT_INPUT_PIN); return input && !(selected && ready_emulation && select_us>=ready_delay); }
-void spiInit(void) {}
+// As in ChibiOS, a stopped driver has no configuration: selecting or
+// unselecting through it would dereference a null pointer on the target.
+void spiInit(void) { SPID1.state=SPI_STOP; }
 void spiStart(SPIDriver *driver, const SPIConfig *config) { driver->state=SPI_READY; }
-void spiStop(SPIDriver *driver) {}
-void spiSelect(SPIDriver *driver) { assert(!lkbt51_wake_pulse_active()); selected=true; select_us=0; }
-void spiUnselect(SPIDriver *driver) { selected=false; }
+void spiStop(SPIDriver *driver) { driver->state=SPI_STOP; }
+void spiSelect(SPIDriver *driver) { assert(driver->state==SPI_READY && !lkbt51_wake_pulse_active()); selected=true; select_us=0; }
+void spiUnselect(SPIDriver *driver) { assert(driver->state==SPI_READY); selected=false; }
 void spiUnselectI(SPIDriver *driver) { selected=false; }
 void spiSend(SPIDriver *driver, size_t length, const void *data) {
     assert(selected);
@@ -473,7 +476,46 @@ static void maintenance_test(void) {
     enable_sleep(true); // Normal power saving can negotiate again after cleanup.
 }
 
+static void drain_levels(uint8_t first, uint8_t last) {
+    for(unsigned level=first;level<=last;level++) {
+        lkbt51_task(); assert(sent[9]==0x32 && sent[10]==level);
+    }
+    unsigned before=sends; lkbt51_task();
+    assert(sends==before && !lkbt51_io_pending());
+}
+static void control_backpressure_test(void) {
+    // READY is negotiated; then the radio stops answering with a full queue.
+    ready_delay=3000;
+    unsigned before=sends;
+    for(uint8_t level=1;level<=8;level++) lkbt51_update_bat_lvl(level);
+    assert(sends==before && lkbt51_io_pending());
+    // Further commands wait briefly and return: scanning, the mode switch and
+    // USB must survive a dead radio. Queued commands are never overwritten.
+    for(uint8_t level=9;level<=11;level++) {
+        uint32_t started=now;
+        lkbt51_update_bat_lvl(level);
+        assert(now-started==100 && sends==before && !selected);
+    }
+    ready_delay=0; drain_levels(1,8);
+    // A radio that answers during the wait loses nothing and keeps order.
+    ready_delay=3000; before=sends;
+    for(uint8_t level=21;level<=28;level++) lkbt51_update_bat_lvl(level);
+    ready_after_waits=5;
+    uint32_t started=now;
+    lkbt51_update_bat_lvl(29);
+    assert(now-started==5 && sends==before+1 && sent[9]==0x32 && sent[10]==21);
+    drain_levels(22,29);
+    // A disconnect queued behind another control is not clocked yet. It must
+    // not keep the radio selected: the LED driver shares this SPI bus.
+    ready_delay=3000;
+    lkbt51_update_bat_lvl(31); assert(lkbt51_io_pending() && !selected);
+    lkbt51_disconnect(); assert(!selected && lkbt51_io_pending());
+    ready_delay=0;
+    lkbt51_task(); assert(sent[9]==0x32 && sent[10]==31);
+    lkbt51_task(); assert(sent[9]==0x23 && !lkbt51_io_pending() && !selected);
+}
+
 int main(void) {
-    wake_test(); factory_bounds_test(); report_ack_test(); dfu_format_test(); idle_config_test(); factory_overlay_test(); status_events_test(); sleep_protocol_test(); diagnostic_test(); maintenance_test();
-    puts("radio wake/ACKs/framing, factory bounds/version and factory overlays with stored RGB off: PASS");
+    wake_test(); factory_bounds_test(); report_ack_test(); dfu_format_test(); idle_config_test(); factory_overlay_test(); status_events_test(); sleep_protocol_test(); diagnostic_test(); maintenance_test(); control_backpressure_test();
+    puts("radio wake/ACKs/framing, bounded control backpressure, factory bounds/version and factory overlays with stored RGB off: PASS");
 }

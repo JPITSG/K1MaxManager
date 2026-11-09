@@ -158,6 +158,21 @@ static void calendar_test(void) {
         wall=cases[i].from; uint32_t start=rtc_timer_read32(); wall=cases[i].to;
         assert((uint32_t)(rtc_timer_read32()-start)==cases[i].elapsed);
     }
+    // The hardware calendar only rolls over from a valid date. Boot must
+    // program one, and the timestamp must follow its real month lengths.
+    rtc_timer_init();
+    assert(wall.month>=1 && wall.month<=12 && wall.day>=1 && wall.day<=31);
+    assert(wall.dayofweek>=1 && wall.dayofweek<=7 && !wall.millisecond);
+    uint32_t boot=rtc_timer_read32(), days=0;
+    // The RTC treats two-digit years divisible by four as leap years.
+    for(unsigned month=wall.month;month<=12;month++) {
+        const uint8_t length[]={31,(wall.year%4) ? 28 : 29,31,30,31,30,31,31,30,31,30,31};
+        days+=length[month-1];
+        RTCDateTime next=wall; next.month=month%12+1; next.year+=month==12;
+        RTCDateTime start=wall; wall=next;
+        assert((uint32_t)(rtc_timer_read32()-boot)==(uint32_t)(days*86400000ULL));
+        wall=start;
+    }
 }
 int main(int argc,char **argv) {
     assert(argc==2);

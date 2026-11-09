@@ -91,6 +91,13 @@ class FirmwareTests(unittest.TestCase):
                          scenarios=tuple((case,) for case in
                                          ("normal", "silent", "sleep", "boot", "day", "slow", "duplicate", "fast-clock", "startup", "calendar")))
 
+    def test_radio_boot_sequence(self):
+        self.vendor_test("radio_boot.c",
+                         ["wireless", "report_buffer", "lkbt51", "factory_test", "rtc_timer", "transport",
+                          "../app/packet", "../app/pairing"],
+                         ["-DHAL_USE_RTC=1", "-DPROTOCOL_CHIBIOS", '-DPRODUCT="Keychron K1 Max"', "-DPRODUCT_ID=0x0A10"],
+                         scenarios=(("bt",), ("p24",), ("usb",)))
+
     def test_transport_regressions(self):
         self.vendor_test("transport.c", ["transport"], ["-DPROTOCOL_CHIBIOS", "-DMOUSE_SHARED_EP", "-DKEYBOARD_SHARED_EP"],
                          scenarios=(("0",), ("1",), ("2",)))

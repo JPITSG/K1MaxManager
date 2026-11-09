@@ -26,7 +26,11 @@ void rtc_timer_init(void) {
 }
 
 void rtc_timer_clear(void) {
-    RTCDateTime tm = {0, 0, 0, 0, 0, 0};
+    /* Midnight on a valid calendar date (Saturday 2000-01-01), not all zeros.
+     * rtc_timer_read32() depends on the hardware's date rollover, and the RTC
+     * defines none for month/day zero; weekday zero is a forbidden value.
+     * Year zero keeps the HAL's calendar-initialization policy unchanged. */
+    RTCDateTime tm = {.year = 0, .month = 1, .dayofweek = 6, .day = 1, .millisecond = 0};
     rtcSetTime(&RTCD1, &tm);
 }
 

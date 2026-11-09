@@ -160,6 +160,9 @@ static uint8_t sleep_phase, sleep_sequence, sleep_attempts;
 static uint32_t sleep_probe_time;
 #define READY_WAIT_US 2000
 #define CONTROL_QUEUE_SIZE 8
+/* A full queue waits this long for a waking radio, then gives up. An
+ * unresponsive radio must never stop key scanning, the mode switch or USB. */
+#define CONTROL_BACKPRESSURE_MS 100
 static struct {
     uint8_t data[PACKET_MAX_LEN - 11], len, sequence;
     bool ack;
@@ -402,9 +405,13 @@ void lkbt51_send_cmd(uint8_t* payload, uint8_t len, bool ack_enable, bool retry)
     if (!retry || !sequence) sequence = lkbt51_next_sequence();
     if (!control_count && lkbt51_send_frame(payload, len, ack_enable, sequence)) return;
     /* Preserve battery/configuration/host commands across a delayed wake too.
-     * Backpressure only on a full queue; never overwrite a queued command. */
-    while (control_count == CONTROL_QUEUE_SIZE) {
-        if (!lkbt51_flush_control()) wait_ms(1);
+     * Backpressure only on a full queue; never overwrite a queued command.
+     * The wait is bounded: if the radio still accepts nothing, this newest
+     * command is dropped and the caller's own retry or deadline applies. */
+    uint32_t started = timer_read32();
+    while (control_count == CONTROL_QUEUE_SIZE && !lkbt51_flush_control()) {
+        if (timer_elapsed32(started) >= CONTROL_BACKPRESSURE_MS) return;
+        wait_ms(1);
     }
     typeof(control_queue[0]) *command = &control_queue[(control_head + control_count) % CONTROL_QUEUE_SIZE];
     memcpy(command->data, payload, len);
@@ -659,6 +666,12 @@ void lkbt51_disconnect(void) {
     wait_ms(70);
 
     lkbt51_send_cmd(payload, i, true, false);
+    /* A command queued behind earlier controls has not been clocked yet, so
+     * nothing has released the select line. The LED driver shares this bus. */
+    if (WT_DRIVER.state == SPI_READY) {
+        spiUnselect(&WT_DRIVER);
+        spiStop(&WT_DRIVER);
+    }
 }
 
 void lkbt51_read_state_reg(uint8_t reg, uint8_t len) {
