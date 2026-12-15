@@ -115,6 +115,96 @@ class VendorRadioTests(unittest.TestCase):
             self.assertEqual(int.from_bytes(spi[30:], 'little'), sum(spi[5:30]))
             self.call(cpu, 0xE90)
 
+    def rgb_device(self, encrypted=True):
+        cpu = self.cpu()
+        src, start, end = (cpu.read(p, 4) for p in (0x168, 0x16C, 0x170))
+        for offset in range(0, end-start, 4):
+            cpu.write(start+offset, cpu.read(src+offset, 4), 4)
+        self.call(cpu, 0x94AC)
+        table = cpu.read(0x845410, 4)
+        attr = table + 26*24
+        self.assertEqual(cpu.read(attr+2, 1), 0x23)
+        self.assertEqual(cpu.read(attr+4, 4), 8)
+        self.assertEqual(cpu.read(attr+12, 4), sleep.RGB_VALUE)
+        self.assertEqual(cpu.read(attr+16, 4), radio.SLEEP_LABELS['rgb_write'] | 1)
+        self.assertEqual(str(uuid.UUID(int=cpu.read(cpu.read(attr+8, 4), 16))), '00010203-0405-0607-0809-0a0b0c0d2b12')
+        self.assertEqual(cpu.read(sleep.RGB_VALUE-0x840000, 8), 0)
+        # Vendor ATT error template loaded with the retained boot image.
+        cpu.write(0x845828, cpu.read(0x5828, 11), 11)
+        cpu.ram[0x84527E] = int(encrypted)
+        cpu.ram[0x84462C] = 5
+        cpu.write(0x845454, 0x847100, 4)
+        cpu.write(0x8453F2, 23, 2)
+        return cpu
+
+    def rgb_att(self, cpu, opcode, data=b''):
+        frame = bytes([2, len(data)+7, len(data)+3, 0, 4, 0, opcode, 26, 0]) + data
+        cpu.write(0x847000, int.from_bytes(frame, 'little'), len(frame))
+        ptr = self.call(cpu, 0x1593C, (0, 0x847000))
+        if ptr:
+            return cpu.read(ptr+6, cpu.read(ptr+2, 2)).to_bytes(cpu.read(ptr+2, 2), 'little')
+        return b''
+
+    def rgb_reply(self, cpu, payload, corrupt=False):
+        # Populate one vendor RX slot, including framing and checksum.
+        # Execute the normal checksum validator, dispatcher and command hook.
+        command = b'\x4d' + payload
+        length = len(command) + 2
+        spi = bytes([0xAA, 0x55, length, length ^ 255, 45]) + command
+        spi += (sum(command) ^ int(corrupt)).to_bytes(2, 'little')
+        cpu.write(0x8441FC, int.from_bytes(spi, 'little'), len(spi))
+        cpu.ram[0x844150] = 1
+        cpu.ram[0x844158] = len(spi)
+        self.call(cpu, 0xA48C)
+        cpu.ram[0x844150] = cpu.ram[0x844158] = 0
+
+    def test_rgb_gatt_to_spi_and_back(self):
+        for state in (0, 1):
+            for outcome in (b'A', b'N'):
+                cpu = self.rgb_device()
+                tail = bytes((state, 0x80, 0, 0x2B, 0xFF))
+                self.assertEqual(self.rgb_att(cpu, 0x52, b'K1L' + tail), b'')
+                self.assertEqual(cpu.ram[sleep.IRQ_EN], 1)
+                self.assertFalse(cpu.ram[sleep.GPIO_OUT] & 4)
+                self.assertEqual(cpu.read(0x847F00, 2), 0x80AA)
+                spi = cpu.read(0x847F0A, 19).to_bytes(19, 'little')
+                self.assertEqual(spi[:4], bytes.fromhex("aa 57 0e f1"))
+                self.assertEqual(spi[5:17], b'\xa2\0\x4d\0K1P' + tail)
+                self.assertEqual(int.from_bytes(spi[17:], 'little'), sum(spi[5:17]))
+                self.call(cpu, 0xE90)
+                self.assertEqual(cpu.ram[0x847C01], 0)
+                self.rgb_reply(cpu, b'K1A' + tail, corrupt=True)
+                self.assertEqual(self.rgb_att(cpu, 10), b'\x0bK1P' + tail)
+                for bad in (b'K1A' + tail[:-1] + b'X', b'K1?' + tail, b'K1A' + bytes([1-state]) + tail[1:]):
+                    self.rgb_reply(cpu, bad)
+                    self.assertEqual(self.rgb_att(cpu, 10), b'\x0bK1P' + tail)
+                self.rgb_reply(cpu, b'K1' + outcome + tail)
+                self.assertEqual(self.rgb_att(cpu, 10), b'\x0bK1' + outcome + tail)
+                self.rgb_reply(cpu, b'K1N' + tail)
+                self.assertEqual(self.rgb_att(cpu, 10), b'\x0bK1' + outcome + tail)
+
+    def test_rgb_gatt_guards(self):
+        valid = b'K1L\1abcd'
+        self.assertEqual(self.rgb_att(self.rgb_device(encrypted=False), 10), bytes.fromhex('01 0a 1a 00 05'))
+        cpu = self.rgb_device()
+        cpu.ram[sleep.IRQ_EN] = 0
+        self.rgb_att(cpu, 0x52, valid)
+        self.assertEqual(cpu.ram[sleep.IRQ_EN], 0)
+        for data in (valid[:-1], valid+b'Z', b'K1L\2abcd', b'K1A\1abcd', b'X1L\1abcd'):
+            cpu = self.rgb_device()
+            self.rgb_att(cpu, 0x52, data)
+            self.assertEqual(cpu.read(sleep.RGB_VALUE, 8), 0)
+            self.assertEqual(cpu.read(0x847F00, 64), 0)
+        for address, val in ((sleep.PHASE, 1), (0x84462C, 4), (0x8496FA, 1), (0x84527E, 0),
+                             (sleep.GPIO_IN, 4), (sleep.GPIO_OUT, 0), (0x844150, 1), (0x847C01, 2)):
+            cpu = self.rgb_device()
+            cpu.ram[address] = val
+            cpu.write(0x847F00, 0xdeadbeef, 4)
+            self.rgb_att(cpu, 0x52, valid)
+            self.assertEqual(cpu.read(sleep.RGB_VALUE, 8), 0, hex(address))
+            self.assertEqual(cpu.read(0x847F00, 64), 0xdeadbeef)
+            self.assertEqual(cpu.ram[sleep.IRQ_EN], 1)
+
     def test_caps_read_then_next_report_is_ready(self):
         for leds in (0, 2):
             cpu = self.cpu()

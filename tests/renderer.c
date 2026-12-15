@@ -19,6 +19,7 @@ void last_matrix_activity_trigger(void) { activity=now; }
 bool is_keyboard_master(void) { return true; }
 transport_t get_transport(void) { return TRANSPORT_BLUETOOTH; }
 bool usb_power_connected(void) { return false; }
+bool battery_is_critical_low(void) { return false; }
 bool battery_is_empty(void) { ++selections; return empty; }
 bool indicator_is_running(void) { return overlay; }
 bool factory_reset_indicating(void) { return false; }
@@ -132,6 +133,38 @@ static void brightness_toggle_test(void) {
         assert(displayed[0].r==RGB_MATRIX_VAL_STEP && !driver_off);
     }
 }
+static void expect_dim(void) {
+    for(unsigned i=0;i<RGB_MATRIX_LED_COUNT;i++)
+        assert(displayed[i].r==17 && displayed[i].g==17 && displayed[i].b==17);
+}
+static void remote_test(void) {
+    rgb_matrix_mode_noeeprom(RGB_MATRIX_SOLID_COLOR);
+    rgb_matrix_sethsv_noeeprom(81,172,17);
+    unsigned saved=writes;
+    assert(k1_remote_rgb(false) && !rgb_matrix_is_enabled());
+    rgb_matrix_task(); finish_frame(); expect_all(0);
+    now+=62000;
+    assert(rgb_matrix_timeouted());
+    assert(k1_remote_rgb(true) && !rgb_matrix_timeouted());
+    rgb_matrix_task(); finish_frame(); expect_dim();
+    hsv_t hsv=rgb_matrix_get_hsv();
+    assert(hsv.h==81 && hsv.s==172 && hsv.v==17);
+    assert(rgb_matrix_get_mode()==RGB_MATRIX_SOLID_COLOR);
+    now+=62000; start_frame(); finish_frame(); expect_all(0);
+    assert(k1_remote_rgb(true)); // already enabled but timed out
+    start_frame(); finish_frame(); expect_dim();
+    rgb_matrix_sethsv_noeeprom(81,172,0);
+    assert(k1_remote_rgb(true) && rgb_matrix_get_val()==RGB_MATRIX_MAXIMUM_BRIGHTNESS);
+    assert(k1_remote_rgb(false));
+    empty=true;
+    assert(!k1_remote_rgb(true) && !rgb_matrix_is_enabled());
+    empty=false;
+    rgb_matrix_set_suspend_state(true);
+    assert(!k1_remote_rgb(true));
+    rgb_matrix_set_suspend_state(false);
+    assert(writes==saved);
+}
+
 int main(void) {
     rgb_matrix_config=(rgb_config_t){.enable=1,.mode=RGB_MATRIX_TEST_A,.hsv={0,255,120},.flags=LED_FLAG_ALL};
     uint64_t saved=rgb_matrix_config.raw;
@@ -179,5 +212,6 @@ int main(void) {
     assert(rgb_matrix_config.raw==saved && !writes);
     disabled_settings_test();
     brightness_toggle_test();
+    remote_test();
     puts("complete renderer: frame effect latch, empty-battery shutdown/overlays, immediate suspend, reinit, disabled settings and Fn-release RGB toggle: PASS");
 }

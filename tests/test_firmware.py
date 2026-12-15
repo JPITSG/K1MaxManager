@@ -76,7 +76,7 @@ class FirmwareTests(unittest.TestCase):
 
     def test_radio_regressions(self):
         for endpoint_flags in ([], ["-DMOUSE_SHARED_EP", "-DKEYBOARD_SHARED_EP"]):
-            self.vendor_test("radio.c", ["lkbt51", "factory_test", "../app/packet", "../app/power"],
+            self.vendor_test("radio.c", ["lkbt51", "factory_test", "../app/packet", "../app/power", "../app/remote_rgb"],
                              ["-DDEVICE_VER=0x1234", *endpoint_flags])
 
     def test_radio_report_delivery(self):
@@ -121,7 +121,7 @@ class FirmwareTests(unittest.TestCase):
                          "report_buffer.h", "battery.h", "progmem.h", "keychron_common.h"):
                 shutil.copy2(ROOT / "tests/support" / name, copied / name)
             shutil.copy2(rgb / "animations/solid_color_anim.h", copied / "solid_color_anim.h")
-            self.compile_run([ROOT / "tests/renderer.c", copied / "rgb_matrix.c", APP / "power.c", APP / "lighting.c"],
+            self.compile_run([ROOT / "tests/renderer.c", copied / "rgb_matrix.c", APP / "power.c", APP / "lighting.c", APP / "remote_rgb.c"],
                              [copied, ROOT / "tests/renderer_support", APP, rgb.parent],
                              ["-DK1MAX_RGB_RUNTIME", "-DRGB_MATRIX_SLEEP", "-DRGB_MATRIX_TIMEOUT=60000",
                               "-DRGB_MATRIX_DRIVER_SHUTDOWN_ENABLE", "-DMATRIX_ROWS=1", "-DMATRIX_COLS=6",

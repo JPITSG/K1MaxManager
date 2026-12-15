@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Phase 1 only. Values are in the vendor characteristic's volatile storage.
+// Bluetooth link test and keyboard-confirmed RGB control.
 #pragma once
 #include "k1core.h"
 
@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-enum { K1_BLE_SIZE = 20, K1_BLE_PREFIX = 4, K1_BLE_NONCE = 10, K1_BLE_ROUNDS = 2 };
+enum { K1_RGB_SIZE = 8, K1_BLE_SIZE = 20, K1_BLE_PREFIX = 4, K1_BLE_NONCE = 10, K1_BLE_ROUNDS = 2 };
 
 typedef struct {
     void *ctx;
@@ -28,6 +28,8 @@ typedef struct {
 
 bool k1_ble_identity(const uint8_t *pnp, size_t pnp_size, const uint8_t *model, size_t model_size,
                      const uint8_t *revision, size_t revision_size);
+// Returns NULL only for a matching STM32 acknowledgement.
+const char *k1_ble_set_rgb(const k1_ble_io *io, const char *version, bool on, const uint8_t nonce[4]);
 k1_ble_result k1_ble_test(const k1_ble_io *io, const uint8_t nonce[K1_BLE_NONCE]);
 
 #ifdef __cplusplus

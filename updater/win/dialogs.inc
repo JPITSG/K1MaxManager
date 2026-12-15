@@ -133,9 +133,9 @@ void help() {
          L"2. Set the mode switch to BT and leave USB connected.\n"
          L"3. Select Flash radio. Do not type, switch modes or unplug until it finishes. "
          L"Maintenance mode restarts the radio and keeps your pairings."},
-        {Icon::Bluetooth, p.accent, L"Bluetooth link test",
-         L"Pair the K1 Max with Windows and select its BT slot. Test Bluetooth checks two temporary values in radio memory. "
-         L"Leave USB connected to check both values through the keyboard as well. This test does not flash either chip."},
+        {Icon::Bluetooth, p.accent, L"Bluetooth RGB",
+         L"Install keyboard 0.0.2 and radio 0.2.9 via USB. Select this PC’s BT slot, then use RGB on or RGB off with or without the cable. "
+         L"Normal idle timeout and indicators still apply. Test Bluetooth checks the link separately."},
         {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxUpdater\\logs"},
     }});
 }

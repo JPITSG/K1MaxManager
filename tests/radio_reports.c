@@ -8,6 +8,8 @@
 #include <assert.h>
 #include <stdio.h>
 
+bool k1_remote_rgb(bool on) { assert(!"unexpected remote RGB command"); return false; }
+
 static uint32_t now=4000;
 static bool selected, irq, ready=true;
 static unsigned sends;

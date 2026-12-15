@@ -3,6 +3,7 @@
 #include "quantum.h"
 
 bool k1_lighting_process(uint16_t keycode, keyrecord_t *record);
+bool k1_remote_rgb(bool on);
 void k1_hints_render(void);
 bool k1_fn_active(void);
 bool k1_green_active(void);

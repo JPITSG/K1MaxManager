@@ -218,7 +218,7 @@ std::vector<uint8_t> read_value(G::IGattCharacteristic *item, const char *where)
     return {data, data+size};
 }
 
-void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned length) {
+void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned length, const char *step) {
     auto buffers = factory<S::IBufferFactory>(L"Windows.Storage.Streams.Buffer");
     ComPtr<S::IBuffer> buffer;
     check(buffers->Create(length, &buffer), "Allocate test data");
@@ -229,14 +229,15 @@ void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned le
     memcpy(data, frame, length);
     check(buffer->put_Length(length), "Prepare test data");
     Op<G::GattCommunicationStatus> op;
-    check(item->WriteValueWithOptionAsync(buffer.Get(), G::GattWriteOption_WriteWithoutResponse, &op), "Write 2B15");
+    check(item->WriteValueWithOptionAsync(buffer.Get(), G::GattWriteOption_WriteWithoutResponse, &op), step);
     G::GattCommunicationStatus status;
-    finish(op, &status, "Write 2B15");
-    check_gatt(status, "Write 2B15");
+    finish(op, &status, step);
+    check_gatt(status, step);
 }
 
 struct Session {
     const k1_hid_io &io;
+    BluetoothAction action;
     k1_bridge *observer;
     const std::string &usb_radio;
     ComPtr<G::IGattCharacteristic> mailbox;
@@ -246,8 +247,8 @@ struct Session {
 int receive(void *ctx, uint8_t *value) {
     auto &s = *static_cast<Session *>(ctx);
     try {
-        auto bytes = read_value(s.mailbox.Get(), "Read 2B15");
-        if (bytes.size() == K1_BLE_SIZE) memcpy(value, bytes.data(), bytes.size());
+        auto bytes = read_value(s.mailbox.Get(), s.action == BluetoothAction::Test ? "Read 2B15" : "Read RGB");
+        if (bytes.size() <= K1_BLE_SIZE) memcpy(value, bytes.data(), bytes.size());
         return (int)bytes.size();
     } catch (const Failure &e) {
         s.log(e.message);
@@ -258,7 +259,7 @@ int receive(void *ctx, uint8_t *value) {
 bool transmit(void *ctx, const uint8_t *value, unsigned length) {
     auto &s = *static_cast<Session *>(ctx);
     try {
-        write_value(s.mailbox.Get(), value, length);
+        write_value(s.mailbox.Get(), value, length, s.action == BluetoothAction::Test ? "Write 2B15" : "Write RGB");
         return true;
     } catch (const Failure &e) {
         s.log(e.message);
@@ -308,22 +309,32 @@ BluetoothResult run(HWND window, Session &s, bool usb_expected) {
         s.observer = nullptr;
     }
     auto chars = characteristics(control);
-    s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(0x2B15), "vendor characteristic ending in 2B15");
+    bool test = s.action == BluetoothAction::Test;
+    if (!test && version != "0.2.9")
+        throw Failure{"RGB requires radio 0.2.9 and keyboard 0.0.2. Update both via USB."};
+    s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),
+                                                   test ? "Bluetooth test value" : "RGB control value");
     G::GattCharacteristicProperties properties;
-    check(s.mailbox->get_CharacteristicProperties(&properties), "Read 2B15 properties");
-    if (properties != (G::GattCharacteristicProperties_Read | G::GattCharacteristicProperties_WriteWithoutResponse |
-                       G::GattCharacteristicProperties_Notify))
-        throw Failure{"Unexpected 2B15 properties. No write sent."};
+    check(s.mailbox->get_CharacteristicProperties(&properties), "Read Bluetooth properties");
+    unsigned required = G::GattCharacteristicProperties_Read | G::GattCharacteristicProperties_WriteWithoutResponse;
+    if (test) required |= G::GattCharacteristicProperties_Notify;
+    if ((unsigned)properties != required) throw Failure{"Unexpected Bluetooth properties. No write sent."};
     check(s.mailbox->put_ProtectionLevel(G::GattProtectionLevel_EncryptionRequired), "Require encrypted Bluetooth");
     uint8_t nonce[K1_BLE_NONCE];
     if (BCryptGenRandom(nullptr, nonce, sizeof(nonce), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
         throw Failure{"Cannot generate a fresh Bluetooth test value"};
-    if (s.observer) s.log("USB: bridge cross-check enabled. Test values travel over Bluetooth only.");
-    else if (!usb_expected) s.log("BLE only: no USB cross-check requested.");
     k1_ble_io io = {&s, receive, transmit,
                     [](void *, unsigned ms) { Sleep(ms); },
                     [](void *ctx, int, const char *line) { static_cast<Session *>(ctx)->log(line); },
                     s.observer ? observe : nullptr};
+    if (!test) {
+        const bool on = s.action == BluetoothAction::On;
+        const char *error = k1_ble_set_rgb(&io, version.c_str(), on, nonce);
+        if (error) throw Failure{error};
+        return {true, false, false, on ? "Keyboard confirmed RGB on." : "Keyboard confirmed RGB off."};
+    }
+    if (s.observer) s.log("USB: bridge cross-check enabled. Test values travel over Bluetooth only.");
+    else if (!usb_expected) s.log("BLE only: no USB cross-check requested.");
     auto result = k1_ble_test(&io, nonce);
     if (result.error) throw Failure{result.error};
     bool both = result.observations == K1_BLE_ROUNDS;
@@ -354,18 +365,18 @@ void close_ble_ui() {
     ui_initialized = false;
 }
 
-BluetoothResult test_bluetooth(HWND window, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
+BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
                                const std::string &usb_radio) {
     BluetoothResult result;
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(hr)) return {false, usb_expected, false, "Cannot initialize Windows Bluetooth"};
     try {
-        Session session{io, observer, usb_radio, {}};
+        Session session{io, action, observer, usb_radio, {}};
         result = run(window, session, usb_expected);
     } catch (const Failure &e) {
         result.message = e.message;
     } catch (...) {
-        result.message = "Windows Bluetooth test interrupted";
+        result.message = "Windows Bluetooth operation interrupted";
     }
     RoUninitialize();
     return result;

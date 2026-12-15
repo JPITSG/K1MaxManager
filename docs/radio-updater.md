@@ -1,6 +1,6 @@
 # Radio updating and recovery
 
-The current [0.2.8 Caps/READY correction](caps-lock-recovery.md) keeps the image-alignment correction described below and the ordinary suspend restored by [0.2.7](idle-recovery.md). The current keyboard and portable Windows updater also provide an exclusive maintenance mode for reliable transfers from a radio with the custom sleep protocol enabled. Physical installation of 0.2.8 is pending.
+Radio [0.2.9 with Bluetooth RGB](bluetooth-link.md#phase-2-on-a-keyboard) keeps the [0.2.8 Caps/READY correction](caps-lock-recovery.md), the image-alignment correction described below and the ordinary suspend restored by [0.2.7](idle-recovery.md). The current keyboard and portable Windows updater also provide an exclusive maintenance mode for reliable transfers from a radio with the custom sleep protocol enabled. Physical installation of 0.2.9 is pending.
 
 The 0.2.4 image had correct internal version strings and a valid CRC, but its layout was incompatible with the radio's SPI updater. It could finish transfer and verification while the running device remained on 0.2.3. This was a packaging error in the custom image, not a filename-only version bump.
 
@@ -22,7 +22,7 @@ The 0.2.5 correction produced `dist/keychron_spi_tmode_fw0.2.5_idle24h.bin`, SHA
 be2cbe01e2cea4c7a695de54747634728583605a5b0a88cffa04f344b9a0e35d
 ```
 
-The rejected 0.2.4 artifact is excluded from the distribution. Fresh builds and GitHub CI now generate 0.2.8.
+The rejected 0.2.4 artifact is excluded from the distribution. Fresh builds and GitHub CI now generate 0.2.9.
 
 ## Windows diagnostic updater
 
@@ -36,10 +36,10 @@ Read the installed radio version without flashing:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1
 ```
 
-Flash the current, hash-locked 0.2.8 image:
+Flash the current, hash-locked 0.2.9 image:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1 -Firmware .\dist\keychron_spi_tmode_fw0.2.8_idle24h.bin
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1 -Firmware .\dist\keychron_spi_tmode_fw0.2.9_idle24h.bin
 ```
 
 The tool targets exactly one K1 Max ANSI RGB raw HID interface, USB VID `3434`, PID `0A10`, interface `01`. It checks the radio model and DFU protocol, and accepts only the reviewed image hash. It does not target the separate USB receiver. Each transfer is checked against its block index and running CRC; failures abort before activation. It also checks the final verification response, activation acknowledgement, and the version queried after reboot. A timestamped `radio-update-*.log` in the working directory records transmitted and received HID reports. Keep logs private if they include device identifiers.
@@ -52,7 +52,7 @@ Control-query retries are bounded. The compatibility retry can assert CS before 
 
 A duplicate of the immediately previous block's ACK is ignored only when both its index and running CRC match that previous block. It never advances the transfer. The current block must still receive its own correct index and CRC; other mismatches abort. This covers an exact duplicate observed during a physical transfer, including the one-byte index wrapping from 255 to 0.
 
-Device-free CRC and block-ACK checks are available with `-SelfTest`. Compilation happens in a fresh temporary directory, which the wrapper removes afterwards. The flash command is deliberately pinned to 0.2.8; later releases must update its reviewed identity and the accompanying test.
+Device-free CRC and block-ACK checks are available with `-SelfTest`. Compilation happens in a fresh temporary directory, which the wrapper removes afterwards. The flash command is deliberately pinned to 0.2.9; later releases must update its reviewed identity and the accompanying test.
 
 ### Bridge diagnostics and radio reset
 
@@ -80,7 +80,7 @@ Older keyboard builds without diagnostics time out on these actions. The current
 
 The 0.2.6 installation investigation exposed a keyboard-side error in the earlier sleep integration. The inherited DFU enum labels were shifted: `0x62` selects encryption, `0x63` starts DFU, `0x64` transfers data, `0x65` verifies, and `0x66` activates/reboots. The keyboard cleared READY at `0x62`, before the radio's OTA busy guard was set. Keeping READY through verification is also incorrect: actual DFU start sets the flag at `0x8496FA`, and the main-loop branch at `0x1206` selects the dedicated OTA loop through `0x124E` to `0xC130`, bypassing the synthetic READY hooks at `0x11BE` and `0x1216`.
 
-The corrected keyboard waits for READY when sending `0x62` and `0x63`, then clears its READY requirement immediately after successfully sending `0x63`. Later commands use the awake vendor OTA interface. A timed-out start remains queued with READY intact. Activation and factory reset also clear protocol state. This correction first shipped in the **97,732-byte** `k1max_ansi_rgb.bin` and remains in the current build; use its manifest hash to identify the exact image. That keyboard correction originally accompanied the unchanged **0.2.6** radio; current builds supply [0.2.8 with the Caps/READY correction](caps-lock-recovery.md). Sanitized tests exercise encryption selection, a queued start, and subsequent data, verification, aborted-transfer restart and activation with synthetic READY absent.
+The corrected keyboard waits for READY when sending `0x62` and `0x63`, then clears its READY requirement immediately after successfully sending `0x63`. Later commands use the awake vendor OTA interface. A timed-out start remains queued with READY intact. Activation and factory reset also clear protocol state. This correction first shipped in the **97,732-byte** `k1max_ansi_rgb.bin` and remains in the current build; use its manifest hash to identify the exact image. That keyboard correction originally accompanied the unchanged **0.2.6** radio; current builds retain [the 0.2.8 Caps/READY correction](caps-lock-recovery.md). Sanitized tests exercise encryption selection, a queued start, and subsequent data, verification, aborted-transfer restart and activation with synthetic READY absent.
 
 In the initial Windows reproduction, the radio reported 0.2.5 and the 0.2.6 file matched its published hash. Cable-mode setup timed out before any image data was sent. Switching to BT with USB attached allowed transfer, which exposed an exact duplicate ACK after 68,784 bytes; activation was not requested. The subsequent retry exposed the missing READY in the OTA loop. Further captures showed missing control replies at the SPI interface even after that handoff correction. The keyboard maintenance mode avoids negotiation and background traffic during updates. It is a transfer compatibility fix; ordinary-mode protocol queries can still lose replies, as a subsequent read-only `0x61` capture demonstrated. Use the repository updater, which enters maintenance automatically; the vendor GUI does not send that maintenance command. The exact instruction-level race in the normal READY path remains unproven; the captures do not establish a Windows HID parser failure.
 

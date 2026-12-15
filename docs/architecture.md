@@ -5,6 +5,7 @@
 - `keyboard.json`, `board.h`, `halconf.h`, `mcuconf.h`, `led_map.c`, `config.h`: the K1 Max ANSI RGB hardware contract.
 - `keymaps/default/keymap.c`: assignments only. Behavior remains active when VIA remaps a key.
 - `k1max_ansi_rgb.c`: board lifecycle, OS switch, startup LEDs, application dispatch, STOP/wake hooks.
+- `app/remote_rgb.c` handles explicit Bluetooth on/off requests with the existing QMK renderer and power policy.
 - `app/lighting.c`, `hints.c`, `power.c`: user controls, presentation, and the overlay/power decision.
 - `app/pairing.c`, `pairing_state.h`: radio parameters and explicit held-key pairing state.
 - `app/battery_animation.c`: elapsed-time animation with bounded LED indexing.
@@ -49,6 +50,8 @@ Battery request timing uses wrap-safe MCU ticks and runs only in an eligible wir
 `updater/core` is portable C: STM32 DfuSe flashing (erase, address-pointer writes, full read-back, leave), the radio maintenance protocol ported from `scripts/KeychronRadioUpdate.cs`, and image/version checks. `updater/win` is the Win32 front end and USB access. `scripts/build_updater.py` embeds the current images and their identities as resources and links one static executable. The keyboard version is QMK `usb.device_version` (USB bcdDevice); the radio version is `REPORTED_VERSION` in `scripts/patch_radio.py`. See [the updater guide](windows-updater.md) and [AGENTS.md](../AGENTS.md) for the versioning workflow.
 
 The [Bluetooth link test](bluetooth-link.md) is a separate, user-initiated worker job. `updater/win/bluetooth.cpp` handles Windows Runtime discovery and GATT I/O. `updater/core/k1_ble.c` checks the target identity, compares both round trips and restores the original value. `k1_bridge_check_ble` independently reads the value via the existing raw HID bridge when eligible. A test and a flash cannot run together.
+
+The [Bluetooth RGB buttons](bluetooth-link.md#phase-2-on-a-keyboard) share the pairing and identity checks with the link test and select a separate encrypted value. The radio reuses its SPI notification and the STM32 confirms the applied state. Only the link test can open a USB observer. Firmware transfers remain USB-only.
 
 ## Future changes
 

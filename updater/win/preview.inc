@@ -54,7 +54,19 @@ void preview_state(const std::wstring &command_line) {
         app.dfu.count = 1;
         append_log(L"21:15:40  STM32 bootloader detected; WinUSB driver not bound");
     }
-    if (state == L"blebusy") {
+    if (state == L"rgbon" || state == L"rgboff" || state == L"rgbwait" || state == L"rgbfail") {
+        bool on = state != L"rgboff";
+        app.action = on ? BluetoothAction::On : BluetoothAction::Off;
+        append_log(L"21:15:40  BLE: K1 Max ANSI RGB, radio " + widen(K1_BUNDLE_RADIO_VERSION) + L".");
+        append_log(on ? L"21:15:40  BLE: requesting RGB on." : L"21:15:40  BLE: requesting RGB off.");
+        if (state == L"rgbwait") app.job = JOB_BLE;
+        else {
+            bool ok = state != L"rgbfail";
+            app.last_ble = {ok, false, false, !ok ? "No keyboard acknowledgement. Check keyboard 0.0.2 and retry." :
+                             on ? "Keyboard confirmed RGB on." : "Keyboard confirmed RGB off."};
+            append_log(L"21:15:40  RGB: " + widen(app.last_ble.message));
+        }
+    } else if (state == L"blebusy") {
         app.job = JOB_BLE;
     } else if (state == L"ble" || state == L"blepartial" || state == L"bleonly") {
         bool usb = state != L"bleonly", both = state == L"ble";
@@ -71,14 +83,14 @@ void preview_state(const std::wstring &command_line) {
         append_log(L"21:15:44  Flashing keyboard firmware " + widen(K1_BUNDLE_KB_VERSION) + L", keeping settings");
         append_log(L"21:15:44  Bootloader layout @Internal Flash  /0x08000000/04*016Kg,01*064Kg,01*128Kg");
         append_log(L"21:15:44  Erasing 4 sectors; settings sector kept");
-        append_log(L"21:15:46  Writing 81,788 bytes");
+        append_log(L"21:15:46  Writing " + grouped(K1_BUNDLE_KB_SIZE - 16 - K1_KB_SETTINGS_SIZE) + L" bytes");
         set_status(L"Writing 38 / 80 KiB", Tone::Normal, 364);
     } else if (state == L"radio") {
         app.job = JOB_RADIO;
         append_log(L"21:16:10  Flashing radio firmware " + widen(K1_BUNDLE_RADIO_VERSION));
         append_log(L"21:16:12  Exclusive radio update mode active");
-        append_log(L"21:16:13  Transferring 99,220 bytes");
-        set_status(L"Transferring block 3,904 / 6,202", Tone::Normal, 620);
+        append_log(L"21:16:13  Transferring " + grouped(K1_BUNDLE_RADIO_SIZE) + L" bytes");
+        set_status(L"Transferring block 3,904 / " + grouped((K1_BUNDLE_RADIO_SIZE+15)/16), Tone::Normal, 620);
     } else if (state == L"failed") {
         set_status(L"Failed: Verify mismatch at 0x08009A00 (read 00, expected 7F)", Tone::Error, 612);
         append_log(L"21:15:52  FAILED: Verify mismatch at 0x08009A00 (read 00, expected 7F)");
@@ -112,7 +124,8 @@ bool check_preview() {
         if (app.dark_mode_on != dark_mode || app.job != job || app.permille != position || app.status != status ||
             app.status_tone != tone || GetWindowTextLengthW(app.log) != lines) return false;
         if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
-        if ((busy() || app.dfu.count || app.kb.count > 1) && IsWindowEnabled(app.ble)) return false;
+        for (HWND button : {app.ble, app.rgb_on, app.rgb_off})
+            if (!!IsWindowEnabled(button) != (!busy() && !app.dfu.count && app.kb.count <= 1)) return false;
         if ((flashing() || job == JOB_BLE) && (IsWindowEnabled(app.keep) || IsWindowEnabled(app.rescan) ||
                            IsWindowEnabled(app.flash_kb) || IsWindowEnabled(app.flash_radio))) return false;
     }

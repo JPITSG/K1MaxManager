@@ -10,6 +10,8 @@
 #include <assert.h>
 #include <stdio.h>
 
+bool k1_remote_rgb(bool on) { assert(!"unexpected remote RGB command"); return false; }
+
 static uint32_t now=20; // QMK and the LED driver have already initialized.
 static bool selected, irq, bt_level=true, p24g_level=true;
 static struct { uint8_t command, argument; } frames[32];

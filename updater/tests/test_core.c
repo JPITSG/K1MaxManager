@@ -597,7 +597,8 @@ static void ble_tests(void) {
     const uint8_t id[] = {2,0x34,0x34,0x10,0x0A,2,2}, model[] = "Keychron K1 Max", rev[] = "0.2.8";
     assert(k1_ble_identity(id,7,model,15,rev,5) && k1_ble_identity(id,7,model,16,rev,5));
     assert(!k1_ble_identity(id,6,model,15,rev,5) && !k1_ble_identity(id,7,model,14,rev,5));
-    assert(!k1_ble_identity(id,7,model,16,(const uint8_t *)"0.2.9",5));
+    assert(k1_ble_identity(id,7,model,16,(const uint8_t *)"0.2.9",5));
+    assert(!k1_ble_identity(id,7,model,16,(const uint8_t *)"0.3.0",5));
     for (int i=0; i<5; ++i) {
         uint8_t wrong[7]; memcpy(wrong,id,7); wrong[i] ^= 1;
         assert(!k1_ble_identity(wrong,7,model,15,rev,5));
@@ -694,6 +695,64 @@ static void ble_tests(void) {
     puts("Bluetooth: identity, fresh reads, conflicts, restoration, independent USB observation and failure isolation: PASS");
 }
 
+typedef enum { RGB_OK, RGB_RETRY, RGB_DECLINE, RGB_DROP, RGB_ECHO, RGB_STALE, RGB_BAD_TARGET, RGB_BAD_TAG, RGB_SHORT } rgb_case;
+typedef struct {
+    rgb_case scenario;
+    uint8_t prior[8], pending[8], write[8];
+    unsigned reads, requests, waits;
+} rgb_peer;
+
+static int rgb_read(void *ctx, uint8_t *out) {
+    rgb_peer *s=ctx;
+    ++s->reads;
+    if (s->scenario==RGB_SHORT) return 1;
+    if (!s->requests || s->scenario==RGB_STALE || (s->scenario==RGB_RETRY && s->requests==1)) {
+        memcpy(out,s->prior,8);
+        return 8;
+    }
+    memcpy(out,s->pending,8);
+    if (s->scenario==RGB_ECHO) out[2]='L';
+    else if (s->scenario==RGB_DECLINE) out[2]='N';
+    else if (s->scenario!=RGB_DROP && s->reads>=3) {
+        out[2]='A';
+        if (s->scenario==RGB_BAD_TARGET) out[3]^=1;
+        if (s->scenario==RGB_BAD_TAG) out[6]^=1;
+    }
+    return 8;
+}
+
+static bool rgb_write(void *ctx, const uint8_t *in, unsigned length) {
+    rgb_peer *s=ctx;
+    assert(length==8 && !memcmp(in,"K1L",3) && in[3]<=1);
+    assert(memcmp(s->prior+4,in+4,4)); // Even a nonce collision cannot reuse the previous ACK.
+    if (s->requests++) assert(!memcmp(s->write,in,8));
+    memcpy(s->write,in,8);
+    memcpy(s->pending,in,8);
+    s->pending[2]='P';
+    return true;
+}
+
+static void rgb_wait(void *ctx, unsigned ms) { ((rgb_peer *)ctx)->waits+=ms; }
+
+static void rgb_tests(void) {
+    const uint8_t nonce[4]={0x80,0,0x2B,0xFF};
+    for (unsigned on=0;on<=1;++on) {
+        for (rgb_case c=RGB_OK;c<=RGB_SHORT;++c) {
+            rgb_peer s={.scenario=c,.prior={'K','1','A',(uint8_t)on,0x80,0,0x2B,0xFF}};
+            k1_ble_io io={&s,rgb_read,rgb_write,rgb_wait,quiet_log,NULL};
+            assert(k1_ble_set_rgb(&io,"0.2.8",on,nonce) && !s.requests && !s.reads);
+            const char *why=k1_ble_set_rgb(&io,"0.2.9",on,nonce);
+            assert((why==NULL)==(c==RGB_OK || c==RGB_RETRY));
+            if (c==RGB_SHORT) { assert(!s.requests); continue; }
+            assert(s.write[3]==on && s.waits<=2240 && s.reads<=17);
+            if (c==RGB_RETRY) assert(s.requests==2);
+            else if (c==RGB_STALE || c==RGB_DROP) assert(s.requests==4);
+            else assert(s.requests==1);
+        }
+    }
+    puts("Bluetooth RGB: explicit states, correlated keyboard ACK, stale/echo rejection and bounded retry: PASS");
+}
+
 static void radio_tests(void) {
     static uint8_t image[0x20000];
     size_t length = make_radio_image(image, 0x18394, "0.2.8");
@@ -776,5 +835,6 @@ int main(int argc, char **argv) {
     dfu_tests();
     radio_tests();
     ble_tests();
+    rgb_tests();
     return 0;
 }

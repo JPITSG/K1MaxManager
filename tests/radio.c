@@ -24,6 +24,7 @@ static bool retransmitting;
 static bool rgb_enabled, rgb_suspended;
 static uint8_t rgb_value;
 static unsigned rgb_writes, voltage_samples;
+static bool rgb_timed_out = true;
 static rgb_t color;
 static event_type_t last_event;
 SPIDriver SPID1;
@@ -70,7 +71,7 @@ bool report_buffer_is_empty(void) { return true; }
 bool rgb_matrix_is_enabled(void) { return rgb_enabled; }
 uint8_t rgb_matrix_get_val(void) { return rgb_value; }
 bool rgb_matrix_get_suspend_state(void) { return rgb_suspended; }
-bool rgb_matrix_timeouted(void) { return true; }
+bool rgb_matrix_timeouted(void) { return rgb_timed_out; }
 void rgb_matrix_enable(void) { rgb_enabled=true; ++rgb_writes; }
 void rgb_matrix_disable(void) { rgb_enabled=false; ++rgb_writes; }
 void rgb_matrix_sethsv(uint8_t h,uint8_t s,uint8_t v) { rgb_value=v; ++rgb_writes; }
@@ -81,7 +82,18 @@ bool indicator_is_running(void) { return false; }
 bool battery_is_empty(void) { return false; }
 bool bat_level_animiation_actived(void) { return false; }
 led_t host_keyboard_led_state(void) { return (led_t){0}; }
-transport_t get_transport(void) { return TRANSPORT_USB; }
+static transport_t test_transport=TRANSPORT_USB;
+static wt_state_t test_state=WT_CONNECTED;
+static unsigned rgb_wakes;
+transport_t get_transport(void) { return test_transport; }
+wt_state_t wireless_get_state(void) { return test_state; }
+bool battery_is_critical_low(void) { return false; }
+void lpm_timer_reset(void) {}
+void rgb_matrix_disable_time_reset(void) { ++rgb_wakes; rgb_timed_out=false; }
+void rgb_matrix_enable_noeeprom(void) { rgb_enabled=true; }
+void rgb_matrix_disable_noeeprom(void) { rgb_enabled=false; }
+void rgb_matrix_sethsv_noeeprom(uint16_t h,uint8_t s,uint8_t v) { rgb_value=v; }
+hsv_t rgb_matrix_get_hsv(void) { return (hsv_t){10,120,rgb_value}; }
 void itoa(int value, char *str, int base) {
     assert(value>=0 && value<16 && base==16);
     str[0]="0123456789abcdef"[value]; str[1]=0;
@@ -500,6 +512,58 @@ static void ble_observation_test(void) {
     assert(hid_sends==replies+1); // Corrupt SPI data cannot reach the PC.
 }
 
+static void rgb_command(uint8_t state, uint8_t mask, bool corrupt) {
+    memset(received,0,sizeof(received));
+    received[4]=0xAA;
+    received[5]=mask;
+    // The production radio's A2 packet behind its ten status bytes.
+    uint8_t packet[]={0xAA,0x57,14,0xF1,7,0xA2,0,0x4D,0,'K','1','P',state,0x80,0,0x2B,0xFF,0,0};
+    uint16_t sum=0;
+    for(unsigned i=5;i<17;i++) sum+=packet[i];
+    packet[17]=(uint8_t)sum;
+    packet[18]=(uint8_t)(sum>>8);
+    if(corrupt) packet[18]^=1;
+    memcpy(received+14,packet,sizeof(packet));
+    input=false;
+    lkbt51_task();
+}
+
+static void remote_rgb_test(void) {
+    unsigned before=sends, old_writes=rgb_writes, old_hid=hid_sends;
+    rgb_enabled=false; rgb_value=125;
+    rgb_command(1,0x80,false); // USB
+    test_transport=TRANSPORT_P2P4; rgb_command(1,0x80,false);
+    test_transport=TRANSPORT_BLUETOOTH;
+    test_state=WT_PARING; rgb_command(1,0x80,false);
+    test_state=WT_CONNECTED;
+    rgb_command(1,2,false); // cached frame behind an LED notification
+    rgb_command(1,0x80,true);
+    rgb_command(2,0x80,false);
+    assert(sends==before && !rgb_enabled);
+    rgb_command(1,0x80,false);
+    assert(sends==before+1 && rgb_enabled && rgb_value==125 && rgb_wakes==1);
+    const uint8_t expected[]={0x4D,'K','1','A',1,0x80,0,0x2B,0xFF};
+    assert(sent[5]==0x55 && sent[6]==11 && !memcmp(sent+9,expected,9));
+    rgb_command(1,0x80,false);
+    assert(rgb_enabled && sends==before+2);
+    rgb_command(0,0x80,false);
+    assert(!rgb_enabled && sent[12]=='A' && sent[13]==0);
+    rgb_command(0,0x80,false);
+    assert(!rgb_enabled && !lkbt51_io_pending());
+    rgb_suspended=true;
+    rgb_command(1,0x80,false);
+    assert(!rgb_enabled && sent[12]=='N' && sent[13]==1);
+    rgb_suspended=false;
+    diagnostic_command(4,0,0,"UPDATE");
+    before=sends;
+    rgb_command(1,0x80,false);
+    assert(sends==before && !rgb_enabled && hid_sends==old_hid+1);
+    diagnostic_command(5,0,0,"RESUME");
+    assert(rgb_writes==old_writes);
+    test_transport=TRANSPORT_USB;
+    enable_sleep(true);
+}
+
 static void drain_levels(uint8_t first, uint8_t last) {
     for(unsigned level=first;level<=last;level++) {
         lkbt51_task(); assert(sent[9]==0x32 && sent[10]==level);
@@ -540,6 +604,6 @@ static void control_backpressure_test(void) {
 }
 
 int main(void) {
-    wake_test(); factory_bounds_test(); report_ack_test(); dfu_format_test(); idle_config_test(); factory_overlay_test(); status_events_test(); sleep_protocol_test(); diagnostic_test(); maintenance_test(); ble_observation_test(); control_backpressure_test();
+    wake_test(); factory_bounds_test(); report_ack_test(); dfu_format_test(); idle_config_test(); factory_overlay_test(); status_events_test(); sleep_protocol_test(); diagnostic_test(); maintenance_test(); ble_observation_test(); remote_rgb_test(); control_backpressure_test();
     puts("radio wake/ACKs/framing, bounded control backpressure, factory bounds/version and factory overlays with stored RGB off: PASS");
 }

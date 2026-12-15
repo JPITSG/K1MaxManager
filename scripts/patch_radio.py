@@ -19,9 +19,9 @@ ORIGINAL_SIZE = 98468
 ORIGINAL_VERSION = b"0.2.2"
 # Radio version: bump by 0.0.1 for every radio change (see AGENTS.md). Exactly
 # five ASCII bytes at fixed offsets, so each component is one digit.
-REPORTED_VERSION = b"0.2.8"  # Retained-status READY correction, not a vendor update.
+REPORTED_VERSION = b"0.2.9"  # Encrypted Bluetooth RGB control, not a vendor update.
 OUTPUT_NAME = f"keychron_spi_tmode_fw{REPORTED_VERSION.decode()}_idle24h.bin"
-OUTPUT_SHA256 = "0133b4acdab3524d390be7a64fec42f20470a0bb211ebf7b37180abc3e774484"
+OUTPUT_SHA256 = "8f7f380249ea3a7bba07c96c8f0b62c99ca45f1215326e795f202c43e5cc11b9"
 # Bluetooth information value, module/version replies, KCFWID tag 0x02.
 VERSION_OFFSETS = (0x16BAC, 0x16E34, 0x16EF9)
 GETTER = 0xCC3C
@@ -126,6 +126,8 @@ def main():
                   "patch_offsets": [offset for offset, _, _ in SLEEP_EDITS],
                   "active_manual_latency": 0, "idle_manual_latency": 30,
                   "active_suspend_mask": 3, "idle_suspend_mask": 3, "retention": False},
+        "rgb": {"handle": 26, "value_ram": radio_sleep.RGB_VALUE, "spi_command": radio_sleep.RGB_CMD,
+                "bytes": 8, "encrypted": True},
         "retention": {"enabled": False,
                       "reason": "Withdrawn after connected-idle wake failures with custom 0.2.6"},
         "hardware_validated": False,

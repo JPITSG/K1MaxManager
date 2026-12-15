@@ -11,9 +11,25 @@
 | 5 | Update the keyboard wirelessly | Install a verified staged image, reboot, reconnect and verify the running version. |
 | 6 | Update the radio from the keyboard | The STM32 installs a staged radio image over SPI while Bluetooth is down, then verifies activation and reconnection. |
 
-Only Phase 1 is implemented. The user [reported 2/2 for both Bluetooth runs](validation.md) on a physical K1 Max, including the cable-free test. The separate USB bridge count was not reported.
+Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on a physical K1 Max with keyboard 0.0.1 and radio 0.2.8. Phase 2 is implemented and awaiting hardware verification. Phases 3–6 are planned.
 
 The 256 KiB linker map leaves a potential 128 KiB staging sector. Later phases need to confirm the chip capacity and explicitly reserve flash. No space is reserved and no image data is transferred by the Bluetooth test.
+
+## Phase 2 on a keyboard
+
+Install keyboard **0.0.2** and radio **0.2.9** over USB using the [Windows updater](windows-updater.md#bluetooth-rgb). Disconnect the cable, select the BT slot paired to Windows and confirm normal typing. Choose **RGB off** twice, then **RGB on** twice. Compare the backlight with the confirmation after each press. Repeat after the normal 60-second lighting timeout. Check that the local Fn lighting key still works, including after switching hosts. Check typing, Caps feedback, sleep and reconnect separately.
+
+The control affects the base RGB effect. It preserves the mode, hue, saturation and nonzero brightness. On restores maximum brightness if the existing value is zero. Changes use QMK's runtime setters without an EEPROM write. The ordinary timeout still applies. On renews the active interval and refuses to override suspend or low-battery protection. Indications such as Caps, Fn, pairing and battery can still appear with the base effect off.
+
+### Command and confirmation
+
+The paired Windows client uses the existing vendor service and characteristic `00010203-0405-0607-0809-0a0b0c0d2b12`. Radio 0.2.9 repurposes its former single byte, leaving the Phase 1 flash identity and the HID reports alone. The Windows client checks model, PnP ID, radio version, properties and the eight-byte read length before sending. RGB does not use a USB fallback.
+
+The encrypted eight-byte value holds ASCII `K1`, one operation byte, one target byte (0 off or 1 on), and a fresh four-byte request ID. The client avoids the previous ID, sends `K1L` with the target and ID, then makes uncached reads. The radio checks the ATT packet, connection and SPI bus, changes the marker to `K1P` and issues an unsolicited query response with sequence zero and command `4D`. The usual radio interrupt wakes the STM32. There is no new background polling.
+
+The keyboard requires a fresh message status, valid length and checksum, a connected Bluetooth transport and a ready bridge outside maintenance. It sends `4D` with `K1A` for success or `K1N` for refusal, the same target and the same request ID. The radio accepts only a matching pending result. The app waits for an exact acknowledgement and retries the same explicit command up to four attempts when the bus is busy or a response is lost. A timeout is inconclusive. An acknowledgement confirms the QMK setting at that moment. It does not measure the LEDs or track subsequent local keypresses.
+
+The attribute table edit at `0x17AF6` gives handle 26 the [Telink encrypted read/write permission](https://wiki.telink-semi.cn/doc/an/AN-21112300-E_Telink%20B85m%20BLE%20Single%20Connection%20SDK%20Developer%20Handbook.pdf#page=145) (`0x23`), points the value at eight bytes of retained padding at `0x845840`, and registers a write callback. The experimental retention emitter uses that region for a different purpose, so it excludes the RGB hooks. The app discovers handles by UUID. This protocol permits lighting only. It accepts no firmware data or arbitrary SPI commands.
 
 ## Phase 1 on a keyboard
 
@@ -27,13 +43,13 @@ Follow the [two runs in the updater guide](windows-updater.md#bluetooth-link-tes
 | USB bridge unconfirmed | The BLE check passed, but the optional wired check was unavailable or did not match twice. Check the log for which step failed. |
 | Bluetooth failure | Check pairing, the active slot and the Activity panel. If restoration could not be verified, a test value may remain in volatile memory. Power-cycle the keyboard before retrying. |
 
-The Bluetooth reply comes from the radio's GATT storage. It does not show that the STM32 can push an unsolicited reply over BLE. The USB observation tests a separate path. Phase 2 needs command delivery and an application-level acknowledgement. The link test neither subscribes to notifications nor changes their configuration.
+The Bluetooth reply comes from the radio's GATT storage. It does not show that the STM32 can push an unsolicited reply over BLE. The USB observation tests a separate path. Phase 2 uses a separate command and acknowledgement. The link test neither subscribes to notifications nor changes their configuration.
 
-## Protocol and limits
+## Phase 1 protocol and limits
 
-The Windows app starts a test only on request. It selects a single paired, connected **Keychron K1 Max**, discovers services and characteristics without the Windows cache, and reads Device Information. The model must match, the USB-IF PnP ID must be `3434:0A10` and the radio revision must be 0.2.2, 0.2.7 or 0.2.8. Those are the three images checked here. These are compatibility checks, not cryptographic device authentication.
+The Windows app starts a test only on request. It selects a single paired, connected **Keychron K1 Max**, discovers services and characteristics without the Windows cache, and reads Device Information. The model must match, the USB-IF PnP ID must be `3434:0A10` and the radio revision must be 0.2.2, 0.2.7, 0.2.8 or 0.2.9 for the link test. These are compatibility checks, not cryptographic device authentication.
 
-The vendor service UUID is `00010203-0405-0607-0809-0a0b0c0d1912`. The app uses only `00010203-0405-0607-0809-0a0b0c0d2b15` within it. These are full 128-bit UUIDs. The app requires read, write without response and notify properties and requests encryption before accessing the 20-byte value. The [Windows GATT client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) starts the device open on the UI thread for consent. The worker bounds each asynchronous wait to ten seconds.
+The vendor service UUID is `00010203-0405-0607-0809-0a0b0c0d1912`. The link test uses only `00010203-0405-0607-0809-0a0b0c0d2b15` within it. These are full 128-bit UUIDs. The app requires read, write without response and notify properties and requests encryption before accessing the 20-byte value. The [Windows GATT client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) starts the device open on the UI thread for consent. The worker bounds each asynchronous wait to ten seconds.
 
 ### Initial value and test writes
 

@@ -98,6 +98,56 @@ class Code:
         return bytes(self.data)
 
 
+# The vendor service's 2B12 attribute (handle 26) is distinct from the
+# 2B15 flash identity used by the link test. The eight-byte value occupies
+# retained padding after the vendor allocation, never the retention experiment.
+RGB_VALUE = 0x845840
+RGB_CMD = 0x4D
+
+
+def emit_rgb(c):
+    # GATT write callback, same Telink packet ABI as the LED handler at C770.
+    # Require ATT Write Command, exact L2CAP length, handle, version and state.
+    # The ATT dispatcher has already checked encrypted read/write permission.
+    c.label("rgb_write")
+    c.push(0x70); c.mov(4, 0)
+    for offset, byte in ((2, 11), (3, 0), (6, 0x52), (7, 26), (8, 0),
+                         (9, ord('K')), (10, ord('1')), (11, ord('L'))):
+        c.load(0, 4, offset, 1); c.cmp(0, byte); c.jump("rgb_done", "ne")
+    c.load(0, 4, 12, 1); c.cmp(0, 1); c.jump("rgb_done", "hi")
+    c.literal(3, PHASE); c.load(0, 3, size=1); c.cmp(0, 2); c.jump("rgb_done", "ne")
+    c.literal(3, 0x84462C); c.load(0, 3, size=1); c.cmp(0, 5); c.jump("rgb_done", "ne")
+    c.literal(3, 0x8496FA); c.load(0, 3, size=1); c.cmp(0, 0); c.jump("rgb_done", "ne")
+    # Only publish into a free SPI transmit buffer. A busy bus means the PC
+    # must retry. No wait, polling loop, new timer, or change to HID queues.
+    c.literal(5, IRQ_EN); c.load(6, 5, size=1); c.imm(0, 0); c.store(0, 5, size=1)
+    c.call("traffic_idle"); c.cmp(0, 0); c.jump("rgb_unlock", "eq")
+    c.literal(3, RGB_VALUE)
+    for i in range(8):
+        if i == 2: c.imm(0, ord('P'))
+        else: c.load(0, 4, 9+i, 1)
+        c.store(0, 3, i, 1)
+    # A2 00 4D 00 K1P state nonce. The vendor builder drives the real
+    # notification interrupt and provides normal SPI length and checksum.
+    c.stack(-8); c.imm(0, 8); c.stack_store(0)
+    c.imm(0, 0); c.imm(1, RGB_CMD); c.imm(2, 0); c.call(0xA214); c.stack(8)
+    c.label("rgb_unlock"); c.store(6, 5, size=1)
+    c.label("rgb_done"); c.imm(0, 0); c.pop(0x70); c.end()
+
+    # Reply from STM32: only complete a pending request for the same
+    # target and transaction. The SPI command buffer may be unaligned.
+    c.label("rgb_reply")
+    c.literal(3, RGB_VALUE)
+    c.load(0, 3, 2, 1); c.cmp(0, ord('P')); c.jump("rgb_return", "ne")
+    c.load(2, 5, 3, 1); c.cmp(2, ord('A')); c.jump("rgb_compare", "eq")
+    c.cmp(2, ord('N')); c.jump("rgb_return", "ne")
+    c.label("rgb_compare")
+    for i in (0, 1, 3, 4, 5, 6, 7):
+        c.load(0, 3, i, 1); c.load(1, 5, i+1, 1); c.cmpreg(0, 1); c.jump("rgb_return", "ne")
+    c.store(2, 3, 2, 1)
+    c.label("rgb_return"); c.ret(); c.end()
+
+
 def build(base, *, experimental_retention=False):
     # 0.2.6 failed to wake reliably on hardware after connected idle. Keep its
     # emitter available for research tests, never in the distributed image.
@@ -166,6 +216,11 @@ def build(base, *, experimental_retention=False):
 
     c.label("command")
     c.push(0x70); c.mov(4, 0); c.mov(5, 2)
+    if not experimental_retention:
+        c.cmp(3, 9); c.jump("command_sleep", "ne")
+        c.load(6, 5, size=1); c.cmp(6, RGB_CMD); c.jump("command_vendor", "ne")
+        c.call("rgb_reply"); c.jump("command_done")
+        c.label("command_sleep")
     c.cmp(3, 6); c.jump("command_vendor", "ne")
     c.load(6, 5, size=1); c.cmp(6, CMD); c.jump("command_vendor", "ne")
     for offset, byte in enumerate(MAGIC, 1):
@@ -240,6 +295,8 @@ def build(base, *, experimental_retention=False):
     c.stack(4); c.pop(0xF0); c.end()
     if experimental_retention:
         radio_retention.emit(c)
+    else:
+        emit_rgb(c)
     code = c.finish()
     edits = []
     for site, old, new in ((0x11BE, 0xA968, "activity"), (0x1216, 0xA968, "activity"),
@@ -250,4 +307,10 @@ def build(base, *, experimental_retention=False):
     edits.append((0xC994, struct.pack("<I", 0x15CD), struct.pack("<I", c.labels["suspend_enter"] | 1)))
     if experimental_retention:
         edits.extend(radio_retention.edits(c, branch_link))
+    else:
+        # Keep the existing service, declaration, handles and UUIDs. The
+        # vendor permission routine at 16A38 checks bit 5 for encryption.
+        before = struct.pack("<BBIIII", 3, 16, 1, 0x16D8B, 0x8496F4, 0)
+        after = struct.pack("<BBIIII", 0x23, 16, 8, 0x16D8B, RGB_VALUE, c.labels["rgb_write"] | 1)
+        edits.append((0x17AF6, before, after))
     return code, edits, c.labels
