@@ -5,7 +5,7 @@
 // Both transitions program a single previously blank byte. Never erase,
 // change option bytes, or take an address from the staged object.
 static inline bool k1_mark(uint32_t offset) {
-    if (offset != K1_ATTEMPT && offset != K1_CONFIRM) return false;
+    if (offset != K1_ATTEMPT && offset != K1_CONFIRM && offset != K1_RETIRED) return false;
     volatile uint8_t *dest = (volatile uint8_t *)(K1_SECONDARY + offset);
     if (*dest != 0xFF || (FLASH->SR & FLASH_SR_BSY) || !(FLASH->CR & FLASH_CR_LOCK)) return false;
     FLASH->KEYR = 0x45670123u;

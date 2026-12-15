@@ -2,6 +2,9 @@
 // Native Windows Runtime GATT client. All waits run on the updater worker.
 #define NOMINMAX
 #include "bluetooth.h"
+#include "bundle.h"
+#include "owner.h"
+#include "k1_ota.h"
 #include <bcrypt.h>
 #include <roapi.h>
 #include <winstring.h>
@@ -128,7 +131,7 @@ struct OpenRequest {
 };
 bool ui_initialized;
 
-ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window) {
+ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window, std::wstring &identity) {
     auto bluetooth = factory<B::IBluetoothLEDeviceStatics>(L"Windows.Devices.Bluetooth.BluetoothLEDevice");
     ComPtr<PairedSelector> selector;
     check(bluetooth->QueryInterface(selector_id, (void **)selector.GetAddressOf()), "Paired device selector");
@@ -152,6 +155,10 @@ ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window) {
         check(item->get_Id(&id.value), "Get K1 Max ID");
     }
     if (!id.value) throw Failure{"No paired Keychron K1 Max. Pair in Windows and select its BT slot."};
+
+    std::wstring selected = WindowsGetStringRawBuffer(id.value, nullptr);
+    if (!identity.empty() && identity != selected) throw Failure{"Paired keyboard changed during the update."};
+    identity = selected;
 
     // FromIdAsync must start on the UI thread for Windows consent. The
     // operation is agile and the worker owns its wait and the resulting device.
@@ -241,7 +248,13 @@ struct Session {
     k1_bridge *observer;
     const std::string &usb_radio;
     const k1_stage_job *stage;
+    ComPtr<B::IBluetoothLEDevice> device;
+    ComPtr<G::IGattDeviceService> control;
     ComPtr<G::IGattCharacteristic> mailbox;
+    HWND window;
+    std::wstring identity;
+    OwnerKey *owner;
+    bool (*activate)(void *);
     void log(const std::string &text) { io.log(io.ctx, K1_LOG_INFO, text.c_str()); }
 };
 
@@ -275,13 +288,13 @@ bool observe(void *ctx, const uint8_t *expected) {
     return false;
 }
 
-BluetoothResult run(HWND window, Session &s, bool usb_expected) {
+std::string connect_device(Session &s) {
     s.log("BLE: looking for one paired Keychron K1 Max.");
-    auto device = paired_keyboard(window);
+    s.device = paired_keyboard(s.window, s.identity);
     s.log("BLE: paired keyboard connected. Discovering services directly from the device.");
-    auto list = services(device.Get());
+    auto list = services(s.device.Get());
     auto info = unique_uuid<G::IGattDeviceService>(list, standard(0x180A), "Device Information service");
-    auto control = unique_uuid<G::IGattDeviceService>(list, vendor(0x1912), "vendor service ending in 1912");
+    s.control = unique_uuid<G::IGattDeviceService>(list, vendor(0x1912), "vendor service ending in 1912");
     auto details = characteristics(info);
     auto field = [&](unsigned short id, const char *name) {
         auto item = unique_uuid<G::IGattCharacteristic>(details, standard(id), name);
@@ -309,10 +322,10 @@ BluetoothResult run(HWND window, Session &s, bool usb_expected) {
         s.log("USB: radio version missing or differs from Bluetooth. Skipping SPI query. Rescan and retry.");
         s.observer = nullptr;
     }
-    auto chars = characteristics(control);
+    auto chars = characteristics(s.control);
     bool test = s.action == BluetoothAction::Test;
-    if (s.action == BluetoothAction::Stage && version != "0.3.0")
-        throw Failure{"Staging requires radio 0.3.0. Update the radio over USB."};
+    if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install) && version != "0.3.0")
+        throw Failure{"Transfer requires radio 0.3.0. Update the radio over USB."};
     if (!test && version != "0.2.9" && version != "0.3.0")
         throw Failure{"Update both chips over USB for Bluetooth RGB."};
     s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),
@@ -323,6 +336,25 @@ BluetoothResult run(HWND window, Session &s, bool usb_expected) {
     if (test) required |= G::GattCharacteristicProperties_Notify;
     if ((unsigned)properties != required) throw Failure{"Unexpected Bluetooth properties. No write sent."};
     check(s.mailbox->put_ProtectionLevel(G::GattProtectionLevel_EncryptionRequired), "Require encrypted Bluetooth");
+    return version;
+}
+
+bool reconnect(void *ctx) {
+    auto &s = *static_cast<Session *>(ctx);
+    s.mailbox.Reset();
+    s.control.Reset();
+    s.device.Reset();
+    try {
+        return connect_device(s) == "0.3.0";
+    } catch (const Failure &e) {
+        s.log(e.message);
+        return false;
+    }
+}
+
+BluetoothResult run(Session &s, bool usb_expected) {
+    auto version = connect_device(s);
+    bool test = s.action == BluetoothAction::Test;
     uint8_t nonce[K1_BLE_NONCE];
     if (BCryptGenRandom(nullptr, nonce, sizeof(nonce), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
         throw Failure{"Cannot generate a fresh Bluetooth test value"};
@@ -330,6 +362,18 @@ BluetoothResult run(HWND window, Session &s, bool usb_expected) {
                     [](void *, unsigned ms) { Sleep(ms); },
                     [](void *ctx, int, const char *line) { static_cast<Session *>(ctx)->log(line); },
                     s.observer ? observe : nullptr};
+    if (s.action == BluetoothAction::Install) {
+        k1_version v;
+        if (!k1_version_parse(K1_BUNDLE_KB_VERSION, &v)) throw Failure{"Invalid keyboard version."};
+        auto sign = [](void *ctx, const uint8_t *header, uint8_t *sig) {
+            return static_cast<Session *>(ctx)->owner->sign(header, sig);
+        };
+        if (!s.owner->open(false)) throw Failure{s.owner->error};
+        k1_ota_job job{*s.stage, (uint16_t)(v.major*100+v.minor*10+v.patch), &s, sign, s.activate, reconnect};
+        const char *error = k1_ble_install(&io, version.c_str(), nonce, &job);
+        if (error) throw Failure{s.owner->error.empty() ? error : s.owner->error};
+        return {true, false, false, "Keyboard " K1_BUNDLE_KB_VERSION " confirmed over Bluetooth."};
+    }
     if (s.action == BluetoothAction::Stage) {
         const char *error = k1_ble_stage(&io, version.c_str(), nonce, s.stage);
         if (error) throw Failure{error};
@@ -374,13 +418,14 @@ void close_ble_ui() {
 }
 
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio, const k1_stage_job *stage) {
+                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *)) {
     BluetoothResult result;
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(hr)) return {false, usb_expected, false, "Cannot initialize Windows Bluetooth"};
     try {
-        Session session{io, action, observer, usb_radio, stage, {}};
-        result = run(window, session, usb_expected);
+        OwnerKey owner;
+        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, activate};
+        result = run(session, usb_expected);
     } catch (const Failure &e) {
         result.message = e.message;
     } catch (...) {

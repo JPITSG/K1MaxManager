@@ -7,6 +7,7 @@
 // No install-time copy. Both images execute at their own link addresses.
 enum {
     K1_BASE       = 0x08000000,
+    K1_KEY        = 0x08003C00,
     K1_DESCRIPTOR = 0x08003F00,
     K1_SELF_HASH  = 0x08003FE0,
     K1_FACTORY    = 0x08008000,
@@ -19,7 +20,12 @@ enum {
     K1_COMMIT     = 320,
     K1_ATTEMPT    = 324,
     K1_CONFIRM    = 325,
+    K1_RETIRED    = 326,
 };
+
+typedef struct {
+    uint32_t modulus[64], rr[64], n0inv;
+} k1_owner;
 
 typedef struct {
     uint8_t tag[8];
@@ -37,4 +43,4 @@ typedef struct {
 typedef enum { BOOT_ROM, BOOT_FACTORY, BOOT_TRIAL, BOOT_ALTERNATE } k1_choice;
 typedef bool (*k1_mark_attempt)(void);
 k1_choice k1_choose(const k1_boot_policy *policy, const uint8_t *factory, const uint8_t *secondary,
-                    k1_mark_attempt mark);
+                    k1_mark_attempt mark, const k1_owner *owner);

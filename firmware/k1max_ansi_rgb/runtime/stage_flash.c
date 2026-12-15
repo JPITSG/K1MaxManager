@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// STM32F401 sector 5 only. Deliberately no erase or option-byte operations.
+// STM32F401 sector 5 only. Does not change option bytes or QMK settings.
 #include "quantum.h"
-#include "stage.h"
+#include "ota.h"
+#include "../boot/marker.h"
 #include "battery.h"
 #include "lpm.h"
 
@@ -9,14 +10,24 @@ extern const uint8_t __stage_start__[];
 #define STAGE_BASE 0x08020000u
 #define STAGE_ERRORS (FLASH_SR_WRPERR | FLASH_SR_PGAERR | FLASH_SR_PGPERR | FLASH_SR_PGSERR | FLASH_SR_RDERR)
 
-const uint8_t *stage_storage(void) {
+static const uint8_t *secondary(void) {
     // Only documented F401 densities with a complete sector 5.
     // Reject smaller parts and unprogrammed size registers.
     uint16_t kib = *(volatile const uint16_t *)FLASHSIZE_BASE;
-    // Slot B executes from sector 5. Never allow the radio staging test there.
-    if (SCB->VTOR != 0x08008000u) return NULL;
     if ((uintptr_t)__stage_start__ != STAGE_BASE || (kib != 256 && kib != 384 && kib != 512)) return NULL;
     return (const uint8_t *)STAGE_BASE;
+}
+
+const uint8_t *stage_storage(void) {
+    // All erase and bulk write operations require the wired application.
+    return SCB->VTOR == K1_FACTORY ? secondary() : NULL;
+}
+
+ota_device ota_board(void) {
+    uint16_t v = DEVICE_VER;
+    unsigned generation = (v >> 12)*1000 + ((v >> 8)&15)*100 + ((v >> 4)&15)*10 + (v&15);
+    return (ota_device){(const k1_boot_policy *)K1_DESCRIPTOR, (const k1_owner *)K1_KEY,
+                        (const uint8_t *)K1_FACTORY, secondary(), generation, SCB->VTOR == K1_ALTERNATE};
 }
 
 bool stage_power_ok(void) {
@@ -28,6 +39,20 @@ static bool wait_idle(void) {
     for (unsigned i = 0; i < 100000; ++i)
         if (!(FLASH->SR & FLASH_SR_BSY)) return true;
     return false;
+}
+
+// Flush cached flash before any readback or jump to new instructions.
+static void finish_flash(void) {
+    FLASH->CR = FLASH_CR_LOCK;
+    FLASH->SR = STAGE_ERRORS | FLASH_SR_EOP;
+    uint32_t acr = FLASH->ACR;
+    if (acr & FLASH_ACR_DCEN) {
+        FLASH->ACR = acr & ~FLASH_ACR_DCEN;
+        FLASH->ACR = (acr & ~FLASH_ACR_DCEN) | FLASH_ACR_DCRST;
+        FLASH->ACR = acr & ~FLASH_ACR_DCEN;
+        FLASH->ACR = acr;
+    }
+    __DSB();
 }
 
 // Keep the unlocked interval short. This runs on the QMK main thread,
@@ -49,16 +74,7 @@ static bool program_group(volatile uint8_t *dest, const uint8_t *src, unsigned n
         __DSB();
         if (!wait_idle() || (FLASH->SR & STAGE_ERRORS)) { ok = false; break; }
     }
-    FLASH->CR = FLASH_CR_LOCK;
-    FLASH->SR = STAGE_ERRORS | FLASH_SR_EOP;
-    uint32_t acr = FLASH->ACR;
-    if (acr & FLASH_ACR_DCEN) {
-        FLASH->ACR = acr & ~FLASH_ACR_DCEN;
-        FLASH->ACR = (acr & ~FLASH_ACR_DCEN) | FLASH_ACR_DCRST;
-        FLASH->ACR = acr & ~FLASH_ACR_DCEN;
-        FLASH->ACR = acr;
-    }
-    __DSB();
+    finish_flash();
     return ok;
 }
 
@@ -76,4 +92,52 @@ bool stage_program(uint32_t offset, const uint8_t *data, uint32_t length) {
         data += n;
     }
     return true;
+}
+
+bool ota_erase(void) {
+    // F401 single-bank flash stalls instruction fetch during sector erase.
+    // The sender waits for readback before sending the first image block.
+    if (!stage_storage() || !stage_power_ok()) return false;
+    uint32_t irq = __get_PRIMASK();
+    __disable_irq();
+    bool ok = false;
+    if (!(FLASH->SR & FLASH_SR_BSY) && (FLASH->CR & FLASH_CR_LOCK)) {
+        FLASH->KEYR = 0x45670123u;
+        FLASH->KEYR = 0xCDEF89ABu;
+        if (!(FLASH->CR & FLASH_CR_LOCK)) {
+            FLASH->SR = STAGE_ERRORS | FLASH_SR_EOP;
+            FLASH->CR = FLASH_CR_SER | (5u << FLASH_CR_SNB_Pos);
+            FLASH->CR |= FLASH_CR_STRT;
+            __DSB();
+            ok = wait_idle() && !(FLASH->SR & STAGE_ERRORS);
+            finish_flash();
+        }
+    }
+    __set_PRIMASK(irq);
+    return ok;
+}
+
+bool ota_retire(void) {
+    if (SCB->VTOR != K1_ALTERNATE || !secondary() || !stage_power_ok()) return false;
+    uint32_t irq = __get_PRIMASK();
+    __disable_irq();
+    bool ok = k1_mark(K1_RETIRED);
+    __set_PRIMASK(irq);
+    return ok;
+}
+
+static uint32_t restart_at;
+static bool restarting;
+
+bool ota_restarting(void) { return restarting; }
+
+void ota_schedule_restart(void) {
+    restart_at = timer_read32();
+    restarting = true;
+}
+
+void ota_restart_task(void) {
+    // Give the radio time to publish its ACK. A lost ACK is resolved by
+    // rediscovering the keyboard and querying the confirmed slot.
+    if (restarting && timer_elapsed32(restart_at) >= 500) NVIC_SystemReset();
 }

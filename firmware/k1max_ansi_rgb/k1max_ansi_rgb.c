@@ -3,6 +3,7 @@
 #include "app/k1_keycodes.h"
 #include "app/lighting.h"
 #include "boot/confirm.h"
+#include "app/ota.h"
 #include "keychron_log.h"
 #include "keychron_task.h"
 #include "factory_test.h"
@@ -37,6 +38,7 @@ void keyboard_post_init_kb(void) {
 }
 
 bool keychron_task_kb(void) {
+    ota_restart_task();
     if (boot_indicating) {
         bool on = timer_elapsed32(boot_time) < 3000;
         gpio_write_pin(LED_CAPS_LOCK_PIN, on || host_keyboard_led_state().caps_lock);
@@ -61,7 +63,7 @@ bool process_record_keychron_kb(uint16_t keycode, keyrecord_t *record) {
 }
 
 bool lpm_is_kb_idle(void) {
-    return !boot_indicating && !is_siri_active && !k1_debounce_active() &&
+    return !ota_restarting() && !boot_indicating && !is_siri_active && !k1_debounce_active() &&
            !factory_reset_indicating() && k1_power_idle();
 }
 

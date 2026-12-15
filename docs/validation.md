@@ -1,5 +1,16 @@
 # Validation record
 
+Phase 5 USB setup build, 2026-12-15 — **60 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. Simulated enrollment compared the public key data against independent OpenSSL and Python calculations. The sender and receiver ran together against flash containing the Phase 3 copy. Tests covered pauses, stale replies, low power, interrupted writes, signature and page corruption, a lost commit reply, fallback, a second update from B and an unconfirmed restart. The ARM loader ran with the resulting signed slot. The temporary provider supplied signatures for simulated later generations. Native Windows key storage and physical operation remain untested.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB template | 0.0.5 | 108,692 | `3ed733ceaab71d819355cc0c11f13240df1509888684ae815c8fc1352b20b1c4` |
+| Keyboard alternate link | 0.0.5 | 75,908 | `39007bb70eb03b1027a25f17520cb94bcff96968ed3d9828721f37fa79f279ab` |
+| Radio | 0.3.0 | 99,588 | `194799e4447365167cc343d662296b7f74a558d69f13ce4aa9bad30cf66048fc` |
+| K1MaxUpdater.exe (intermediate) | 0.0.5 + 0.3.0 | 1,158,144 | `84f8904a3ed962582b462f9ac20f3b350e8ace4d6e138be036cef42b478f916d` |
+
+Phase 4 hardware result, 2026-12-15 — The user reported “all works” after the 0.0.4 Slot A test with radio 0.3.0. Physical trial rollback, interrupted programming and Slot B startup were outside that test.
+
 [Phase 4 recovery loader](recovery-loader.md), 2026-12-15 — **59 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The 2,360-byte loader and primary application were rebuilt with Arm GNU 13.2.Rel1. The combined image reproduced byte for byte. Simulated USB tests interrupted each programming chunk, checked application readback before loader replacement, exercised a matching loader and checked preservation of settings and sector 5.
 
 The compiled Cortex-M4 reset code selected A with the complete Phase 3 radio object in sector 5. It also exercised a B trial, reset before confirmation, return to A, the actual B confirmation routine, confirmed startup, damaged images and system-memory handoff. The selector rejected incomplete commit words and torn markers. A separate local build with a disposable owner key accepted a signed higher-generation header and rejected a corrupt signature and signed downgrade. The distributed build has no owner key enrolled.

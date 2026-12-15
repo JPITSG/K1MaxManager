@@ -2,10 +2,7 @@
 // Boot decisions are shared by the ARM loader and power-loss tests.
 #include "layout.h"
 #include "stage_hash.h"
-#ifdef K1_OWNER_KEY
-#    include "owner_key.h"
-#    include "rsa_verify.h"
-#endif
+#include "rsa_verify.h"
 
 _Static_assert(sizeof(k1_boot_policy) == 88, "Boot descriptor ABI");
 _Static_assert(sizeof(k1_candidate) == 64, "Signed header ABI");
@@ -22,7 +19,7 @@ static bool valid_app(const uint8_t *app, uint32_t link, uint32_t size, const ui
     return !memcmp(hash, digest, sizeof(digest));
 }
 
-static bool approved(const k1_boot_policy *p, const uint8_t *slot) {
+static bool approved(const k1_boot_policy *p, const uint8_t *slot, const k1_owner *owner) {
     k1_candidate h;
     memcpy(&h, slot, sizeof(h));
     if (memcmp(h.tag, "K1SLOT4", 8) || h.vid != 0x3434 || h.pid != 0x0A10 ||
@@ -30,18 +27,16 @@ static bool approved(const k1_boot_policy *p, const uint8_t *slot) {
     // The alternate link of this exact wired build is pinned in sector 0.
     // Different code needs a newer signed release and an enrolled owner key.
     bool trusted = h.version == p->version && h.length == p->b_size && !memcmp(h.hash, p->b_hash, 32);
-#ifdef K1_OWNER_KEY
-    if (!trusted && p->owner == 1 && h.version > p->version && h.version <= 9999)
-        trusted = signature_ok(slot);
-#endif
+    if (!trusted && owner && p->owner == 1 && h.version > p->version && h.version <= 9999)
+        trusted = signature_ok(slot, owner->modulus, owner->rr, owner->n0inv);
     return trusted && valid_app(slot + (K1_ALTERNATE-K1_SECONDARY), h.link, h.length, h.hash);
 }
 
-k1_choice k1_choose(const k1_boot_policy *p, const uint8_t *factory, const uint8_t *slot, k1_mark_attempt mark) {
+k1_choice k1_choose(const k1_boot_policy *p, const uint8_t *factory, const uint8_t *slot, k1_mark_attempt mark, const k1_owner *owner) {
     if (memcmp(p->tag, "K1BOOT4", 8) || !p->version || p->version > 9999) return BOOT_ROM;
     k1_choice fallback = valid_app(factory, K1_FACTORY, p->a_size, p->a_hash) ? BOOT_FACTORY : BOOT_ROM;
     // A blank, interrupted or Phase 3 radio slot never causes a flash write.
-    if (!slot || memcmp(slot + K1_COMMIT, "K1GO", 4) || !approved(p, slot)) return fallback;
+    if (!slot || memcmp(slot + K1_COMMIT, "K1GO", 4) || slot[K1_RETIRED] != 0xFF || !approved(p, slot, owner)) return fallback;
     if (slot[K1_ATTEMPT] == 0 && slot[K1_CONFIRM] == 0) return BOOT_ALTERNATE;
     // Only an untouched record with a known-good fallback gets one trial.
     if (fallback == BOOT_FACTORY && slot[K1_ATTEMPT] == 0xFF && slot[K1_CONFIRM] == 0xFF && mark())

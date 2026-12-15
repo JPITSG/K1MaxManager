@@ -133,9 +133,9 @@ void help() {
          L"2. Set the mode switch to BT and leave USB connected.\n"
          L"3. Select Flash radio. Do not type, switch modes or unplug until it finishes. "
          L"Maintenance mode restarts the radio and keeps your pairings."},
-        {Icon::Bluetooth, p.accent, L"Bluetooth RGB",
-         L"Install both images via USB. Select this PC’s BT slot, then use RGB on or RGB off with or without the cable. "
-         L"Normal idle timeout and indicators still apply. Test Bluetooth checks the link separately."},
+        {Icon::Bluetooth, p.accent, L"Wireless keyboard update",
+         L"Set up the signing key with a USB flash once. Select this PC’s BT slot and choose Update via BT. "
+         L"The keyboard restarts and reconnects. Stage test only transfers a radio copy. RGB works on battery."},
         {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxUpdater\\logs"},
     }});
 }
@@ -145,6 +145,15 @@ void busy_notice() {
         {Icon::Info, colors().warning, L"Wait for the update to finish",
          L"Keep the keyboard connected. Interrupting the transfer can leave the device in update mode."}
     }});
+}
+
+bool confirm_install() {
+    return show({L"Wireless keyboard update", {
+        {Icon::Bluetooth, colors().accent, L"Install keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" via Bluetooth?",
+         L"Use the PC and Windows account that set up wireless updates. The signed update replaces the previous staging copy or alternate image. Slot A and your settings are kept."},
+        {Icon::Info, colors().warning, L"Allow a few minutes and two restarts",
+         L"Charge to at least 30% or connect USB power. Stay on this BT slot and avoid typing. You can pause before activation. Wait for the running version check."}
+    }, L"Update via BT"});
 }
 
 bool confirm_stage() {
@@ -159,7 +168,7 @@ bool confirm_stage() {
 bool confirm_keyboard() {
     return show({L"Flash keyboard", {
         {Icon::Keyboard, colors().accent, L"Install keyboard firmware " + widen(K1_BUNDLE_KB_VERSION) + L"?",
-         L"This installs the keyboard application and its recovery loader via USB. Keep power connected until verification and restart finish."},
+         L"This installs the recovery loader and enrolls a signing key for this Windows account. The private key stays on this PC. Keep USB connected through restart."},
         {Icon::Info, colors().warning, app.keep_settings ? L"Keep settings" : L"Reset all settings",
          app.keep_settings ? L"Your VIA keymap and lighting settings will be kept. Leave USB connected until the keyboard restarts."
                            : L"This will erase your VIA keymap and lighting settings. Leave USB connected until the keyboard restarts."}

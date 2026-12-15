@@ -19,7 +19,7 @@
 #include "packet.h"
 #include "transport.h"
 #include "lighting.h"
-#include "stage.h"
+#include "ota.h"
 #include "lpm.h"
 #include "wireless.h"
 #include "wireless_event_type.h"
@@ -91,7 +91,7 @@ enum {
     LKBT51_CMD_WRTE_CSTM_DATA  = 0x49,
     LKBT51_CMD_SLEEP_PROTOCOL  = 0x4C, // Custom 0.2.4 capability negotiation.
     /* DFU */
-    LKBT51_CMD_STAGE           = 0x4E, // Stage-only data and progress.
+    LKBT51_CMD_STAGE           = 0x4E, // Authenticated transfers and progress.
     LKBT51_CMD_RGB             = 0x4D, // Custom 0.2.9 Bluetooth RGB result.
 
     LKBT51_CMD_GET_DFU_VER      = 0x60,
@@ -195,6 +195,7 @@ static uint32_t update_activity;
 
 static void sleep_protocol_reset(void) {
     stage_disconnect();
+    ota_disconnect();
     ready_handshake = false;
     sleep_phase = sleep_attempts = 0;
     control_head = control_count = 0;
@@ -941,7 +942,16 @@ static void bluetooth_request(const uint8_t *data, uint8_t len) {
 
     uint8_t result[9] = {data[1]};
     if (data[1] == LKBT51_CMD_STAGE) {
-        if (len != 23 || !stage_receive(data + 3, result + 1)) return;
+        if (len != 23 || ota_restarting()) return;
+        uint16_t index = stage_index(data+3);
+        if (ota_index(index)) {
+            if (index == OTA_BEGIN) stage_disconnect();
+            ota_device dev = ota_board();
+            if (!ota_receive(&dev, data+3, result+1)) return;
+        } else {
+            if (index == STAGE_START) ota_disconnect();
+            if (!stage_receive(data+3, result+1)) return;
+        }
         lpm_timer_reset();
     } else {
         if (len != 11 || memcmp(data + 3, "K1P", 3) || data[6] > 1) return;
@@ -995,6 +1005,7 @@ void lkbt51_task(void) {
 
             if (evt_mask & LK_EVT_MSK_CONNECTION) {
                 stage_disconnect();
+                ota_disconnect();
                 memset(&event, 0, sizeof(event));
                 lkbt51_send_conn_evt_ack();
                 switch (pbuf[2]) {

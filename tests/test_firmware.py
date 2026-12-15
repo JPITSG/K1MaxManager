@@ -57,7 +57,7 @@ class FirmwareTests(unittest.TestCase):
         if not (qmk / "quantum/keycodes.h").exists():
             self.skipTest("Run setup for the pinned QMK protocol definitions")
         runtime = APP.parent / "runtime"
-        stage = [APP / "stage.c", ROOT / "tests/indicator_support/stage_boundary.c"] if "lkbt51" in modules else []
+        stage = [APP / "stage.c", APP / "ota.c", ROOT / "tests/indicator_support/stage_boundary.c"] if "lkbt51" in modules else []
         self.compile_run([ROOT / "tests" / test, *stage, *[runtime / (name + ".c") for name in modules]],
                          [ROOT / "tests/indicator_support", runtime, APP, APP.parent, qmk / "quantum",
                           qmk / "tmk_core/protocol", qmk / "tmk_core/common"],

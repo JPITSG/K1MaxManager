@@ -12,6 +12,7 @@ BOARD = ROOT / "firmware/k1max_ansi_rgb"
 A = 0x08008000
 B = 0x08020400
 SLOT = 96 * 1024
+KEY = 0x3C00
 DESCRIPTOR = 0x3F00
 SELF_HASH = 0x3FE0
 
@@ -46,7 +47,7 @@ def validate(data):
     if len(data) <= 0x8400 or len(data) > 0x20000:
         raise ValueError("Invalid factory image length")
     sp, pc = struct.unpack_from('<II', data)
-    if sp != 0x2000FFC0 or not (pc & 1 and 0x08000040 <= pc < 0x08003F00):
+    if sp != 0x2000FFC0 or not (pc & 1 and 0x08000040 <= pc < 0x08003C00):
         raise ValueError("Invalid loader vectors")
     if digest(data[:SELF_HASH]) != data[SELF_HASH:0x4000]:
         raise ValueError("Loader checksum mismatch")
@@ -88,12 +89,9 @@ def public_key(path, folder):
     n = int(modulus[1], 16)
     if n.bit_length() != 2048 or not n & 1:
         raise ValueError("Invalid owner key")
-    def words(value):
-        return ','.join(f'0x{value >> (32*i) & 0xFFFFFFFF:08x}u' for i in range(64))
-    (folder / "owner_key.h").write_text(
-        f'static const uint32_t modulus[64] = {{{words(n)}}};\n'
-        f'static const uint32_t rr[64] = {{{words(pow(2, 4096, n))}}};\n'
-        f'static const uint32_t n0inv = 0x{-pow(n, -1, 1 << 32) & 0xFFFFFFFF:08x}u;\n')
+    record = (n.to_bytes(256, 'little') + pow(2, 4096, n).to_bytes(256, 'little')
+              + struct.pack('<I', -pow(n, -1, 1 << 32) & 0xFFFFFFFF))
+    (folder / "owner.bin").write_bytes(record)
     return digest(n.to_bytes(256, 'big'))
 
 
@@ -112,18 +110,17 @@ def assemble(folder, compiler, env, qmk, version, a, b, suffix, owner=None):
              '-fno-unwind-tables', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-nostdlib',
              '-Wl,--gc-sections', '-Wl,-Map=loader.map', '-T', boot/'boot.ld',
              '-I', BOARD/'app', '-I', folder, '-I', ext/'ARM/CMSIS/Core/Include', '-I', ext/'ST/STM32F4xx']
-    if owner:
-        flags.append('-DK1_OWNER_KEY')
     subprocess.run([compiler, *flags, boot/'start.c', boot/'choose.c', '-lc', '-lgcc', '-o', 'loader.elf'],
                    cwd=folder, env=env, check=True)
     objcopy = Path(compiler).with_name("arm-none-eabi-objcopy")
     subprocess.run([objcopy, '-O', 'binary', 'loader.elf', 'loader.bin'], cwd=folder, env=env, check=True)
     code = (folder/'loader.bin').read_bytes()
-    if len(code) > DESCRIPTOR:
+    if len(code) > KEY:
         raise ValueError("Loader overlaps boot policy")
     policy = struct.pack('<8sIIII32s32s32s', b'K1BOOT4', epoch, len(a), len(b), int(bool(owner)),
                          digest(a), digest(b), fingerprint)
-    loader = (code.ljust(DESCRIPTOR, b'\xff') + policy).ljust(SELF_HASH, b'\xff')
+    record = (folder/'owner.bin').read_bytes() if owner else b''
+    loader = ((code.ljust(KEY, b'\xff') + record).ljust(DESCRIPTOR, b'\xff') + policy).ljust(SELF_HASH, b'\xff')
     loader += digest(loader)
     body = loader + b'\xff'*0x4000 + a
     validate(body)

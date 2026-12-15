@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-// The including translation unit supplies modulus, n0inv and rr. The
+// The caller supplies modulus, n0inv and rr. The
 // radio exercise and the separately linked loader use distinct roots.
 // Fixed RSA-2048 public operation for 64-byte manifests, e = 65537.
 // No private key operations. All operands are public. Little-endian limbs.
-static bool ge_modulus(const uint32_t *a) {
+static bool ge_modulus(const uint32_t *a, const uint32_t *modulus) {
     for (int i = 63; i >= 0; --i)
         if (a[i] != modulus[i]) return a[i] > modulus[i];
     return true;
@@ -23,7 +23,7 @@ static void addmul(uint32_t *a, uint32_t m, const uint32_t *b) {
     a[65] += carry >> 32;
 }
 
-static void mont(uint32_t *out, const uint32_t *a, const uint32_t *b) {
+static void mont(uint32_t *out, const uint32_t *a, const uint32_t *b, const uint32_t *modulus, uint32_t n0inv) {
     uint32_t t[66] = {0};
     for (unsigned i = 0; i < 64; ++i) {
         addmul(t, a[i], b);
@@ -31,7 +31,7 @@ static void mont(uint32_t *out, const uint32_t *a, const uint32_t *b) {
         memmove(t, t+1, 65*sizeof(uint32_t));
         t[65] = 0;
     }
-    if (t[64] || ge_modulus(t)) {
+    if (t[64] || ge_modulus(t, modulus)) {
         uint64_t borrow = 0;
         for (unsigned i = 0; i < 64; ++i) {
             uint64_t d = (uint64_t)t[i] - modulus[i] - borrow;
@@ -42,16 +42,16 @@ static void mont(uint32_t *out, const uint32_t *a, const uint32_t *b) {
     memcpy(out, t, 256);
 }
 
-static bool signature_ok(const uint8_t *ticket) {
+static bool signature_ok(const uint8_t *ticket, const uint32_t *modulus, const uint32_t *rr, uint32_t n0inv) {
     // RFC 8017 EMSA-PKCS1-v1_5 SHA-256. Require the exact full encoding.
     static const uint8_t der[] = {0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,
                                   0x65,0x03,0x04,0x02,0x01,0x05,0,0x04,0x20};
     uint32_t sig[64] = {0}, x[64];
     for (unsigned i = 0; i < 256; ++i) sig[i/4] |= (uint32_t)ticket[319-i] << (8*(i%4));
-    if (ge_modulus(sig)) return false;
-    mont(x, sig, rr);
-    for (unsigned i = 0; i < 16; ++i) mont(x, x, x);
-    mont(x, x, sig); // Last factor in ordinary representation removes R.
+    if (ge_modulus(sig, modulus)) return false;
+    mont(x, sig, rr, modulus, n0inv);
+    for (unsigned i = 0; i < 16; ++i) mont(x, x, x, modulus, n0inv);
+    mont(x, x, sig, modulus, n0inv); // Last factor in ordinary representation removes R.
     uint8_t expected[256];
     memset(expected, 0xFF, sizeof(expected));
     expected[0] = 0;

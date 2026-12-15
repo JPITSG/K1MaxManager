@@ -64,7 +64,7 @@ void boot_reset(void) {
     uint16_t kib = *(volatile const uint16_t *)FLASHSIZE_BASE;
     const uint8_t *b = (kib == 256 || kib == 384 || kib == 512) ? (const uint8_t *)K1_SECONDARY : NULL;
     k1_choice choice = k1_choose((const k1_boot_policy *)K1_DESCRIPTOR,
-                                 (const uint8_t *)K1_FACTORY, b, record_attempt);
+                                 (const uint8_t *)K1_FACTORY, b, record_attempt, (const k1_owner *)K1_KEY);
     if (choice == BOOT_ROM) jump(K1_ROM);
     if (choice == BOOT_TRIAL) trial_watchdog();
     jump(choice == BOOT_FACTORY ? K1_FACTORY : K1_ALTERNATE);

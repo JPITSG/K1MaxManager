@@ -64,5 +64,4 @@ class BootTests(unittest.TestCase):
             signature = subprocess.check_output(['openssl','dgst','-sha256','-sign','/dev/stdin',path], input=key)
             signed = folder/'test.slot'
             signed.write_bytes(boot.slot_record(app, header, signature))
-            self.selector(folder, fixtures=[signed])
-            self.selector(folder, ['-DK1_OWNER_KEY'], [signed])
+            self.selector(folder, fixtures=[signed, folder/'owner.bin'])

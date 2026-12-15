@@ -52,7 +52,7 @@ static enum stage_status save(const uint8_t *slot, unsigned offset, const uint8_
 
 static enum stage_status authorize(const uint8_t *slot) {
     if (memcmp(rx.ticket, stage_manifest, 64)) return STAGE_TARGET;
-    if (!signature_ok(rx.ticket)) return STAGE_SIGNATURE;
+    if (!signature_ok(rx.ticket, modulus, rr, n0inv)) return STAGE_SIGNATURE;
     if (memcmp(slot, rx.ticket, STAGE_TICKET) && !blank(slot+STAGE_TICKET, STAGE_SLOT-STAGE_TICKET))
         return STAGE_OCCUPIED;
     enum stage_status status = save(slot, 0, rx.ticket, STAGE_TICKET);
@@ -67,7 +67,7 @@ static enum stage_status authorize(const uint8_t *slot) {
 
 static enum stage_status finish(const uint8_t *slot) {
     if (memcmp(slot, stage_manifest, 64)) return STAGE_TARGET;
-    if (!signature_ok(slot)) return STAGE_SIGNATURE;
+    if (!signature_ok(slot, modulus, rr, n0inv)) return STAGE_SIGNATURE;
     uint8_t actual[32];
     stage_sha256(slot+STAGE_TICKET, K1_STAGE_BYTES, actual);
     if (memcmp(actual, slot+32, 32)) return STAGE_HASH;

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 ENTRY(boot_reset)
 MEMORY {
-    loader (rx) : ORIGIN = 0x08000000, LENGTH = 0x3F00
+    loader (rx) : ORIGIN = 0x08000000, LENGTH = 0x3C00
 }
 SECTIONS {
     .vectors : { KEEP(*(.vectors)) } > loader
