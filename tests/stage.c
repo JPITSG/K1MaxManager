@@ -97,7 +97,8 @@ int main(int argc, char **argv) {
     size=(unsigned)fread(image,1,sizeof(image),f); fclose(f);
     assert(size>90000 && size+STAGE_TICKET<STAGE_SLOT);
     reset();
-    assert(run("0.2.9") && !frames);
+    const char *mismatch=run("0.2.9");
+    assert(mismatch && strstr(mismatch,"radio 0.3.0") && !strstr(mismatch,"keyboard") && !frames);
     image[99]^=1; assert(run("0.3.0") && !frames); image[99]^=1;
     unavailable=true; assert(run("0.3.0") && !writes);
     reset(); low=true; assert(run("0.3.0") && !writes);

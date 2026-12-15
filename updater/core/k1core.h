@@ -109,6 +109,7 @@ typedef struct {
     int transport;         /* 1 USB, 2 Bluetooth, 4 2.4 GHz; 0 unknown. */
     bool usb_power;
     int diag_protocol;     /* 2 = maintenance-capable custom firmware, 0 = none. */
+    char boot_slot;        /* A or B from diagnostics, zero on older builds. */
     bool updating;         /* Exclusive maintenance or OTA already active. */
     bool radio_read;       /* A radio version query was attempted. */
     bool radio_ok;

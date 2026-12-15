@@ -312,7 +312,7 @@ BluetoothResult run(HWND window, Session &s, bool usb_expected) {
     auto chars = characteristics(control);
     bool test = s.action == BluetoothAction::Test;
     if (s.action == BluetoothAction::Stage && version != "0.3.0")
-        throw Failure{"Stage test requires keyboard 0.0.3 and radio 0.3.0."};
+        throw Failure{"Staging requires radio 0.3.0. Update the radio over USB."};
     if (!test && version != "0.2.9" && version != "0.3.0")
         throw Failure{"Update both chips over USB for Bluetooth RGB."};
     s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),

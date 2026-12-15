@@ -248,6 +248,7 @@ int k1_bridge_probe(k1_bridge *b, bool read_radio, k1_probe *out) {
     r = k1_bridge_diag(b, 0, NULL, 0, s);
     if (r == K1_EFAIL) return r;
     out->diag_protocol = r == K1_OK ? s[4] : 0;
+    if (out->diag_protocol == 2 && s[28]=='B' && (s[29]=='A' || s[29]=='B')) out->boot_slot = (char)s[29];
     out->updating = out->diag_protocol == 2 && (s[26] || s[27]);
     if (read_radio && out->transport == K1_TRANSPORT_BT) {
         out->radio_read = true;

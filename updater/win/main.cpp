@@ -291,6 +291,8 @@ Card keyboard_card() {
         c.values[0] = app.probed && app.probe_ok ? transport_name(app.probe.transport) : L"USB";
         c.values[1] = !app.probed ? L"Checking…" : app.probe.diag_protocol == 2 ? L"Custom · Maintenance v2"
                                                     : app.probe_ok ? L"Stock or early build" : L"No bridge reply";
+        if (app.probed && app.probe_ok && app.probe.boot_slot)
+            c.values[1] = format(L"Slot %lc · Maintenance v2", (wint_t)app.probe.boot_slot);
         c.hint = cmp == 0 ? L"Your keyboard is up to date. To reinstall, follow the DFU instructions in Help."
                           : L"Unplug USB. Hold reset under the Space keycap, reconnect USB and release after 2 seconds.";
     } else {
@@ -554,7 +556,9 @@ void paint_bluetooth(HDC dc) {
         tone = !last.ble_ok ? Tone::Error : last.usb_expected && !last.usb_ok ? Tone::Warning : Tone::Success;
     } else if (app.kb.count == 1 && (keyboard_version() != K1_BUNDLE_KB_VERSION ||
                (app.radio == Radio::Known && app.radio_version != K1_BUNDLE_RADIO_VERSION))) {
-        line = L"Update both chips via USB for the staging test.";
+        line = app.radio == Radio::Known && app.radio_version == K1_BUNDLE_RADIO_VERSION
+                   ? L"Update the keyboard via USB. Your radio is current."
+                   : L"Check the installed versions before staging.";
     }
     const int top = kBleTop, right = kWidth-kMargin;
     {

@@ -1,5 +1,19 @@
 # Validation record
 
+[Phase 4 recovery loader](recovery-loader.md), 2026-12-15 — **59 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The 2,360-byte loader and primary application were rebuilt with Arm GNU 13.2.Rel1. The combined image reproduced byte for byte. Simulated USB tests interrupted each programming chunk, checked application readback before loader replacement, exercised a matching loader and checked preservation of settings and sector 5.
+
+The compiled Cortex-M4 reset code selected A with the complete Phase 3 radio object in sector 5. It also exercised a B trial, reset before confirmation, return to A, the actual B confirmation routine, confirmed startup, damaged images and system-memory handoff. The selector rejected incomplete commit words and torn markers. A separate local build with a disposable owner key accepted a signed higher-generation header and rejected a corrupt signature and signed downgrade. The distributed build has no owner key enrolled.
+
+The C# reference self-test passed. Wine checked 26 simulated states in both themes at 96 and 192 DPI. **Physical Phase 4 testing is pending.** No device was flashed by the build or tests. Real USB provisioning, normal and recovery boot, watchdog timing and power interruption have only simulated coverage. The hardware test starts with [Slot A](recovery-loader.md#first-physical-test).
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard | 0.0.4 | 106,312 | `d5c837030065c593d014e0f27905d62a898b13d096ba94e1bdc1083fb65e111f` |
+| Radio | 0.3.0 | 99,588 | `194799e4447365167cc343d662296b7f74a558d69f13ce4aa9bad30cf66048fc` |
+| K1MaxUpdater.exe | 0.0.4 + 0.3.0 | 1,058,816 | `41d5438911e95c10a0618f37a7ae8934db3cc27884a43197b1d905ccbc082e0d` |
+
+Phase 3 hardware result, 2026-12-15 — The user reported **“Staged image verified. No firmware installed”** for the Phase 3 build. This confirms end-to-end staging and verification. Pause and resume on hardware were not separately reported.
+
 [Phase 3 wireless staging](wireless-staging.md), 2026-12-15 — **54 test groups passed** with `SANITIZE=1`. The stage-only test uses the exact signed 99,588-byte radio payload. Simulated flash tests cover an inaccessible slot, battery refusal, tampered tickets, foreign data, corrupt pages, failed readback, duplicate packets, interruption, reset, resume and final verification. A delayed acknowledgement covering an earlier burst initially halted a valid transfer. The regression now passes with a cumulative sent-block bound. The application linker ends at `0x08020000`. The build independently verified the public test signature and page hashes. No signing secret was retained.
 
 A local combined run connected the portable sender, TC32 ATT and SPI handlers and compiled STM32 driver to simulated flash. Deliberate packet loss, a pause near 22 KB, and a session restart recovered at **21,504 verified bytes**. The completed slot matched the entire payload, and a third session reverified it. The C# reference self-test and Wine preview checks passed (26 states in both themes at 96 and 192 DPI). The Windows release showed the confirmation dialog and defaulted to Cancel under Wine. No physical device was flashed. Native Windows BLE pacing, the keyboard's actual flash capacity, programming and readback, and normal operation after the test require physical verification.

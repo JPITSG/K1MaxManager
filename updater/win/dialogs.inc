@@ -150,7 +150,7 @@ void busy_notice() {
 bool confirm_stage() {
     return show({L"Wireless staging test", {
         {Icon::Bluetooth, colors().accent, L"Transfer a signed test image?",
-         L"Install keyboard 0.0.3 and radio 0.3.0 first. This sends the bundled radio image over Bluetooth to reserved storage on the keyboard. It will stay there after the test."},
+         L"Install the current keyboard and radio builds first. This sends the bundled radio image over Bluetooth to reserved storage on the keyboard. It will stay there after the test."},
         {Icon::Info, colors().warning, L"No installation or reboot",
          L"Use at least 30% battery or connect USB power. Stay on this BT slot and avoid typing. You can pause and resume from verified pages."}
     }, L"Stage image"});
@@ -159,7 +159,7 @@ bool confirm_stage() {
 bool confirm_keyboard() {
     return show({L"Flash keyboard", {
         {Icon::Keyboard, colors().accent, L"Install keyboard firmware " + widen(K1_BUNDLE_KB_VERSION) + L"?",
-         L"The updater will install and verify the bundled image (" + grouped(K1_BUNDLE_KB_SIZE) + L" bytes) via STM32 DFU."},
+         L"This installs the keyboard application and its recovery loader via USB. Keep power connected until verification and restart finish."},
         {Icon::Info, colors().warning, app.keep_settings ? L"Keep settings" : L"Reset all settings",
          app.keep_settings ? L"Your VIA keymap and lighting settings will be kept. Leave USB connected until the keyboard restarts."
                            : L"This will erase your VIA keymap and lighting settings. Leave USB connected until the keyboard restarts."}

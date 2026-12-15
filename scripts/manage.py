@@ -108,7 +108,14 @@ def validate_binary(path):
     stack, reset = struct.unpack_from("<II", data)
     if not (0x20000000 < stack <= 0x20010000 and stack % 8 == 0):
         raise RuntimeError("Invalid initial STM32 stack pointer")
-    if not (reset & 1 and 0x08008000 <= reset < 0x08000000 + len(data) - 16):
+    if data[0x3F00:0x3F08] == b"K1BOOT4\0":
+        import boot
+        try:
+            if boot.validate(data[:-16]) != boot.generation(keyboard_version()):
+                raise ValueError("Boot version mismatch")
+        except ValueError as error:
+            raise RuntimeError(str(error)) from error
+    elif not (reset & 1 and 0x08008000 <= reset < 0x08000000 + len(data) - 16):
         raise RuntimeError("Invalid firmware reset vector")
     if data[-8:-4] != b"UFD\x10" or struct.unpack_from("<I", data, len(data)-4)[0] != (zlib.crc32(data[:-4]) ^ 0xFFFFFFFF):
         raise RuntimeError("Missing or invalid DFU suffix/checksum")
@@ -174,7 +181,7 @@ def prepare_overlay():
 def firmware_inputs():
     """Every file that determines the keyboard image (recorded as source_sha256)."""
     inputs = [p for folder in ("firmware", "patches") for p in (ROOT / folder).rglob("*") if p.is_file()]
-    inputs += [ROOT / "dependencies.lock.json", ROOT / "requirements-build.txt", Path(__file__).resolve(),
+    inputs += [ROOT / "dependencies.lock.json", ROOT / "requirements-build.txt", Path(__file__).resolve(), ROOT / "scripts/boot.py",
                ROOT / "scripts/patch_radio.py", ROOT / "scripts/radio_sleep.py",
                ROOT / "scripts/radio_retention.py", ROOT / "via/k1max_ansi_rgb.json"]
     return inputs
@@ -203,20 +210,35 @@ def build(args):
     log = ROOT / "build/build.log"
     command = [env.get("MAKE", "make"), f"-j{args.jobs}", f"{TARGET}:default", f"QMK_BIN={venv_bin('qmk')}", "SKIP_GIT=yes", "QMK_USERSPACE="]
     print(f"Building {TARGET} with Arm GCC {version}; log: {log}", flush=True)
+    import boot
+    prefix = QMK / ".build" / f"{TARGET}_default"
+    boot_dir = ROOT / "build/boot"
+    boot_dir.mkdir(parents=True, exist_ok=True)
     with log.open("w") as stream:
-        result = subprocess.run(command, cwd=QMK, env=env, stdout=stream, stderr=subprocess.STDOUT)
-    if result.returncode:
-        print("\n".join(log.read_text(errors="replace").splitlines()[-50:]), file=sys.stderr)
-        raise RuntimeError("Firmware build failed; full output in build/build.log")
+        images = []
+        for script in ("K1_ALT", "STM32F401xC"):
+            result = subprocess.run([*command, "MCU_LDSCRIPT="+script], cwd=QMK, env=env, stdout=stream, stderr=subprocess.STDOUT)
+            if result.returncode:
+                print("\n".join(log.read_text(errors="replace").splitlines()[-50:]), file=sys.stderr)
+                raise RuntimeError("Firmware build failed; full output in build/build.log")
+            images.append(prefix.with_suffix(".bin").read_bytes())
+            if script == "K1_ALT":
+                shutil.copy2(prefix.with_suffix(".elf"), boot_dir / "alternate.elf")
+    b, a = images
+    factory = boot.assemble(boot_dir, compiler, env, QMK, keyboard_version(),
+                            a[:-16], b[:-16], a[-16:], args.boot_public_key)
     stamp.write_text(json.dumps(signature, indent=2) + "\n")
-    validate_binary(QMK / ".build" / f"{TARGET}_default.bin")
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     artifacts = {}
     for suffix in ("bin", "elf", "map"):
         src = QMK / ".build" / f"{TARGET}_default.{suffix}"
         dst = dist / f"{TARGET}.{suffix}"
-        shutil.copy2(src, dst)
+        if suffix == "bin":
+            dst.write_bytes(factory)
+            validate_binary(dst)
+        else:
+            shutil.copy2(src, dst)
         artifacts[dst.name] = {"bytes": dst.stat().st_size, "sha256": hashlib.sha256(dst.read_bytes()).hexdigest()}
     shutil.copy2(ROOT / "via/k1max_ansi_rgb.json", dist / "k1max_ansi_rgb.json")
     size_tool = str(Path(compiler).with_name("arm-none-eabi-size"))
@@ -225,7 +247,11 @@ def build(args):
     packages = run([venv_bin("python"), "-m", "pip", "freeze"], capture=True).splitlines()
     sys.path.insert(0, str(ROOT / "scripts"))
     import patch_radio
-    manifest = {"target": TARGET, "keymap": "default", "keyboard_version": keyboard_version(),
+    manifest = {"boot": {"format": 4, "factory": boot.A, "alternate": boot.B,
+                         "loader_sha256": boot.digest(factory[:0x4000]).hex(),
+                         "app_sha256": boot.digest(a[:-16]).hex(), "alternate_sha256": boot.digest(b[:-16]).hex(),
+                         "owner_modulus_sha256": factory[0x3F58:0x3F78].hex() if args.boot_public_key else None},
+                "target": TARGET, "keymap": "default", "keyboard_version": keyboard_version(),
                 "connection_idle_seconds": 86400,
                 "radio_requirement": {"firmware": patch_radio.OUTPUT_NAME, "version": patch_radio.REPORTED_VERSION.decode(),
                                       "sha256": patch_radio.OUTPUT_SHA256,
@@ -255,6 +281,7 @@ def main():
     setup_parser.add_argument("--reference", type=Path, help="Optional existing QMK clone used only as a download source")
     build_parser = commands.add_parser("build", help="Build only K1 Max ANSI RGB; never flash")
     build_parser.add_argument("--toolchain", help="Arm GNU Toolchain directory (or ARM_TOOLCHAIN/PATH)")
+    build_parser.add_argument("--boot-public-key", type=Path, help="Optional owner RSA-2048 public PEM for signed B candidates")
     build_parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 8))
     commands.add_parser("test", help="Run host regression tests, no ARM toolchain needed")
     commands.add_parser("clean", help="Remove generated build outputs only")

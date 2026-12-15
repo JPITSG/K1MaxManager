@@ -5,7 +5,8 @@
 - `keyboard.json`, `board.h`, `halconf.h`, `mcuconf.h`, `led_map.c`, `config.h`: the K1 Max ANSI RGB hardware contract.
 - `keymaps/default/keymap.c`: assignments only. Behavior remains active when VIA remaps a key.
 - `k1max_ansi_rgb.c`: board lifecycle, OS switch, startup LEDs, application dispatch, STOP/wake hooks.
-- `app/stage.c` verifies and stages the signed Phase 3 test object. `runtime/stage_flash.c` is the only programming backend. `ld/STM32F401xC.ld` excludes sector 5 from application linking. See [wireless staging](wireless-staging.md).
+- `boot/` implements the [recovery loader](recovery-loader.md), trial markers and confirmation. `scripts/boot.py` combines the loader and primary application. `ld/STM32F401xC.ld` and `ld/K1_ALT.ld` select the vector addresses for two links of the same application through `ld/k1_application.ld`, adapted from the pinned ChibiOS common F4 script.
+- `app/stage.c` verifies the signed Phase 3 test object. Its [wireless staging](wireless-staging.md) backend in `runtime/stage_flash.c` programs sector 5 only while running from slot A. The loader and test share the SHA-256 and RSA verification routines. They have separate authorization policies.
 - `app/remote_rgb.c` handles explicit Bluetooth on/off requests with the existing QMK renderer and power policy.
 - `app/lighting.c`, `hints.c`, `power.c`: user controls, presentation, and the overlay/power decision.
 - `app/pairing.c`, `pairing_state.h`: radio parameters and explicit held-key pairing state.

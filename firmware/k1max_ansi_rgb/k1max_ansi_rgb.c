@@ -2,6 +2,7 @@
 #include "quantum.h"
 #include "app/k1_keycodes.h"
 #include "app/lighting.h"
+#include "boot/confirm.h"
 #include "keychron_log.h"
 #include "keychron_task.h"
 #include "factory_test.h"
@@ -11,6 +12,10 @@
 #include "lpm.h"
 #include "app/idle.h"
 #include "keychron_common.h"
+
+uint8_t k1_boot_slot(void) {
+    return SCB->VTOR == K1_FACTORY ? 'A' : SCB->VTOR == K1_ALTERNATE ? 'B' : 0;
+}
 
 static uint32_t boot_time;
 static bool boot_indicating;
@@ -39,6 +44,7 @@ bool keychron_task_kb(void) {
         if (get_transport() != TRANSPORT_P2P4) gpio_write_pin(C9, !on);
         if (get_transport() != TRANSPORT_BLUETOOTH) gpio_write_pin(A8, !on);
         boot_indicating = on;
+        if (!on) k1_confirm_startup();
     }
     k1_diagnostics_task();
     return true;

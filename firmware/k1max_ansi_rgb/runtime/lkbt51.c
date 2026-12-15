@@ -492,7 +492,10 @@ void lkbt51_diagnostic_rx(const uint8_t *data) {
             memcpy(reply + 20, &diagnostic_timeouts, 4);
             reply[24] = update_maintenance;
             reply[25] = dfu_started;
-            factory_test_send(reply, 26);
+            // The final two checksummed payload bytes were zero on older builds.
+            reply[26] = 'B';
+            reply[27] = k1_boot_slot();
+            factory_test_send(reply, 28);
             return;
         case 1: // Arm/clear, or disarm. Capture never overwrites a retained frame.
             if (data[3] > 1) return;

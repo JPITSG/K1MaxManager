@@ -100,6 +100,7 @@ typedef struct {
     uint16_t le_connection_interval_timeout;
 } __attribute__((packed)) module_param_t;
 
+uint8_t k1_boot_slot(void);
 void lkbt51_init(bool wakeup_from_low_power_mode);
 
 void lkbt51_send_cmd(uint8_t* payload, uint8_t len, bool ack_enable, bool retry);

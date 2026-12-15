@@ -33,6 +33,7 @@ void preview_state(const std::wstring &command_line) {
         keyboard((uint16_t)((v.major / 10) << 12 | (v.major % 10) << 8 | v.minor << 4 | v.patch), K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
+        app.probe.boot_slot = 'A';
         append_log(L"21:14:03  Keyboard detected, firmware " + widen(K1_BUNDLE_KB_VERSION));
         append_log(L"21:14:05  Radio firmware " + widen(K1_BUNDLE_RADIO_VERSION));
         if (state == L"complete") set_status(L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" installed and running", Tone::Success, 1000);
@@ -81,7 +82,7 @@ void preview_state(const std::wstring &command_line) {
         if (state == L"rgbwait") app.job = JOB_BLE;
         else {
             bool ok = state != L"rgbfail";
-            app.last_ble = {ok, false, false, !ok ? "No keyboard acknowledgement. Check keyboard 0.0.2 and retry." :
+            app.last_ble = {ok, false, false, !ok ? "No keyboard reply. Wake the keyboard and retry." :
                              on ? "Keyboard confirmed RGB on." : "Keyboard confirmed RGB off."};
             append_log(L"21:15:40  RGB: " + widen(app.last_ble.message));
         }

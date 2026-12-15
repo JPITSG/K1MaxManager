@@ -423,6 +423,7 @@ static void diagnostic_test(void) {
     assert(hid[0]==0xAB && hid[1]==10 && hid[2]==3);
     diagnostic_command(0,0,0,NULL);
     assert(hid[3]==2 && hid[4]==0 && hid[5]==0 && hid[7]==0);
+    assert(hid[27]=='B' && hid[28]=='A');
     unsigned wire_sends=sends;
     diagnostic_command(1,1,0,NULL);
     uint8_t rx[68];

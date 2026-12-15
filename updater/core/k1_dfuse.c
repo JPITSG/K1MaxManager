@@ -114,9 +114,10 @@ static int write_chunk(session *s, uint32_t address, const uint8_t *data, uint16
 }
 
 /* Reads [address, address+length) and compares it with expect, or with
- * erased flash when expect is NULL. */
+ * erased flash when expect is NULL. During preflight, a data mismatch
+ * means replacement is needed. A USB read error always stops the job. */
 static int read_compare(session *s, uint32_t address, const uint8_t *expect, uint32_t length,
-                        uint32_t *done, uint32_t total) {
+                        uint32_t *done, uint32_t total, bool *same) {
     int r = command(s, CMD_SET_ADDRESS, address, "Set address");
     if (r) return r;
     if ((r = to_idle(s))) return r;
@@ -127,12 +128,13 @@ static int read_compare(session *s, uint32_t address, const uint8_t *expect, uin
             return fail(s, "Read back 0x%08lX failed", (unsigned long)(address + offset));
         for (uint16_t i = 0; i < n; ++i) {
             uint8_t want = expect ? expect[offset + i] : 0xFF;
-            if (buffer[i] != want)
+            if (buffer[i] != want && same) *same = false;
+            else if (buffer[i] != want)
                 return fail(s, "Verify mismatch at 0x%08lX (read %02X, expected %02X)", (unsigned long)(address + offset + i),
                             buffer[i], want);
         }
         *done += n;
-        report(s, 2, *done, total);
+        if (total) report(s, 2, *done, total);
     }
     return to_idle(s);
 }
@@ -167,13 +169,18 @@ const char *k1_dfuse_plan_check(const k1_dfu_target *target, const uint8_t *imag
     }
     if (!settings) return "Bootloader flash layout lacks the 16 KiB settings sector at 0x08004000";
     if (length > expect - layout->base) return "Keyboard image is larger than the bootloader's flash";
+    if (length <= 0x8000 || length > 0x20000 || layout->sectors[0].size != 0x4000 ||
+        layout->count < 5 || layout->sectors[2].size != 0x4000 || layout->sectors[3].size != 0x4000 ||
+        layout->sectors[4].size != 0x10000) return "Unexpected keyboard flash geometry";
+    if (target->descriptor.transfer_size < 8 || target->descriptor.transfer_size > 4096 ||
+        target->descriptor.transfer_size % 4) return "Invalid DFU transfer size";
     range ranges[2];
     unsigned count = image_ranges(length, ranges);
     for (unsigned i = 0; i < layout->count; ++i) {
         const k1_sector *sector = &layout->sectors[i];
         bool used = sector->start == K1_KB_SETTINGS_ADDRESS && !keep_settings;
         for (unsigned r = 0; r < count; ++r) used |= touches(sector, layout->base, ranges[r]);
-        if (used && (sector->flags & 6) != 6) return "Bootloader marks a required sector read-only";
+        if (used && (sector->flags & 7) != 7) return "Bootloader marks a required sector read-only or unreadable";
     }
     /* The settings sector is skipped, so the image may contain only fill there. */
     uint32_t gap = K1_KB_SETTINGS_ADDRESS - K1_KB_FLASH_BASE;
@@ -200,6 +207,11 @@ int k1_dfuse_flash(const k1_dfu_io *io, const k1_dfu_target *target, const uint8
     int r = to_idle(&s);
     if (r) return r;
 
+    bool keep_loader = true;
+    uint32_t compared = 0;
+    if ((r = read_compare(&s, layout->base, image, 0x4000, &compared, 0, &keep_loader))) return r;
+    if (keep_loader) note(&s, K1_LOG_INFO, "Recovery loader already matches. Keeping sector 0.");
+
     unsigned erase[48], erase_count = 0;
     for (unsigned i = 0; i < layout->count; ++i) {
         const k1_sector *sector = &layout->sectors[i];
@@ -207,34 +219,51 @@ int k1_dfuse_flash(const k1_dfu_io *io, const k1_dfu_target *target, const uint8
         for (unsigned j = 0; j < count; ++j) used |= touches(sector, layout->base, ranges[j]);
         if (used) erase[erase_count++] = i;
     }
-    note(&s, K1_LOG_INFO, "Erasing %u sectors%s", erase_count, keep_settings ? "; settings sector kept" : ", including settings");
-    for (unsigned i = 0; i < erase_count; ++i) {
+    note(&s, K1_LOG_INFO, "Erasing %u sectors%s", erase_count - (unsigned)keep_loader, keep_settings ? "; settings sector kept" : ", including settings");
+    // Keep sector 0 intact until the replacement application has passed
+    // readback. A wired bootstrap still needs ROM DFU if sector 0 loses power.
+    for (unsigned i = 1; i < erase_count; ++i) {
         const k1_sector *sector = &layout->sectors[erase[i]];
         note(&s, K1_LOG_DETAIL, "Erase 0x%08lX (%lu KiB)", (unsigned long)sector->start, (unsigned long)(sector->size / 1024));
         if ((r = command(&s, CMD_ERASE, sector->start, "Erase"))) return r;
-        report(&s, 0, i + 1, erase_count);
+        report(&s, 0, i, erase_count-1);
     }
 
     uint32_t written = 0, to_write = 0;
     for (unsigned j = 0; j < count; ++j) to_write += ranges[j].end - ranges[j].start;
+    uint32_t to_verify = to_write + (keep_settings ? 0 : K1_KB_SETTINGS_SIZE);
+    if (keep_loader) to_write -= ranges[0].end;
     note(&s, K1_LOG_INFO, "Writing %lu bytes", (unsigned long)to_write);
-    for (unsigned j = 0; j < count; ++j) {
-        for (uint32_t offset = ranges[j].start; offset < ranges[j].end; offset += s.transfer_size) {
-            uint16_t n = (uint16_t)(ranges[j].end - offset < s.transfer_size ? ranges[j].end - offset : s.transfer_size);
+    // Program reset vectors last. A failed transfer must never publish an
+    // entry point for an incomplete loader. Verify each range before advancing.
+    const range order[] = {ranges[1], {8, ranges[0].end}, {0, 8}};
+    for (unsigned j = 0; j < (keep_loader ? 1u : 3u); ++j) {
+        if (j == 1) {
+            note(&s, K1_LOG_INFO, "Application verified. Writing recovery loader.");
+            if ((r = command(&s, CMD_ERASE, layout->base, "Erase"))) return r;
+        }
+        for (uint32_t offset = order[j].start; offset < order[j].end; offset += s.transfer_size) {
+            uint32_t left = order[j].end - offset;
+            uint16_t n = (uint16_t)(left < s.transfer_size ? left : s.transfer_size);
             if ((r = write_chunk(&s, layout->base + offset, image + offset, n))) return r;
             written += n;
             report(&s, 1, written, to_write);
         }
+        if (!keep_loader && j < 2) {
+            uint32_t checked = 0;
+            if ((r = read_compare(&s, layout->base + order[j].start, image + order[j].start,
+                                  order[j].end-order[j].start, &checked, 0, NULL))) return r;
+        }
     }
 
-    uint32_t verified = 0, to_verify = to_write + (keep_settings ? 0 : K1_KB_SETTINGS_SIZE);
+    uint32_t verified = 0;
     note(&s, K1_LOG_INFO, "Verifying %lu bytes", (unsigned long)to_verify);
     for (unsigned j = 0; j < count; ++j) {
         if ((r = read_compare(&s, layout->base + ranges[j].start, image + ranges[j].start, ranges[j].end - ranges[j].start,
-                              &verified, to_verify)))
+                              &verified, to_verify, NULL)))
             return r;
     }
-    if (!keep_settings && (r = read_compare(&s, K1_KB_SETTINGS_ADDRESS, NULL, K1_KB_SETTINGS_SIZE, &verified, to_verify)))
+    if (!keep_settings && (r = read_compare(&s, K1_KB_SETTINGS_ADDRESS, NULL, K1_KB_SETTINGS_SIZE, &verified, to_verify, NULL)))
         return r;
 
     /* Leave DFU: address pointer at the vector table, then a zero-length

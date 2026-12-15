@@ -13,6 +13,8 @@ const uint8_t *stage_storage(void) {
     // Only documented F401 densities with a complete sector 5.
     // Reject smaller parts and unprogrammed size registers.
     uint16_t kib = *(volatile const uint16_t *)FLASHSIZE_BASE;
+    // Slot B executes from sector 5. Never allow the radio staging test there.
+    if (SCB->VTOR != 0x08008000u) return NULL;
     if ((uintptr_t)__stage_start__ != STAGE_BASE || (kib != 256 && kib != 384 && kib != 512)) return NULL;
     return (const uint8_t *)STAGE_BASE;
 }

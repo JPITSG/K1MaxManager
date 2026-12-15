@@ -13,13 +13,17 @@ The keyboard and radio cards show installed and bundled versions side by side. E
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
+## Phase 4 recovery check
+
+If you completed Phase 3, leave radio **0.3.0** and the staged copy in place. Follow [Keyboard](#keyboard-stm32-dfu) with **Keep settings** on. After the keyboard restarts, select BT with USB connected. Expect installed **0.0.4** and **Slot A · Maintenance v2** on the keyboard card. See the [physical test and recovery steps](recovery-loader.md#first-physical-test). Wireless installation comes in a later phase.
+
 ## Wireless staging test
 
-Install **keyboard 0.0.3** and **radio 0.3.0** via USB first. Select this PC’s BT slot. **Stage image** transfers a signed copy of radio 0.3.0 into reserved keyboard flash and checks it without installing or rebooting. **Pause transfer** and **Resume test** exercise recovery from verified pages. See the [Phase 3 test instructions and limits](wireless-staging.md).
+The test works on keyboard 0.0.3 and 0.0.4 (Slot A) with **radio 0.3.0**. Select this PC’s BT slot. **Stage image** transfers a signed copy of radio 0.3.0 into reserved keyboard flash and checks it without installing or rebooting. **Pause transfer** and **Resume test** exercise recovery from verified pages. See the [Phase 3 test instructions and limits](wireless-staging.md).
 
 ## Bluetooth RGB
 
-Install both embedded images once using the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Confirm the installed versions are **keyboard 0.0.3** and **radio 0.3.0**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
+For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.0.4** and **radio 0.3.0**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
 Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. Repeating On renews the lighting timeout. Repeating Off leaves the base lighting disabled. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 
@@ -39,11 +43,13 @@ If the USB check is unconfirmed, check that the cable supports data, choose **Re
 2. Hold the reset button beneath it, plug in USB, release after about 2 s. Holding Esc while plugging in also enters the bootloader, but QMK then resets the keyboard's settings.
 3. The card shows **DFU ready**. Choose whether to keep settings, then **Flash keyboard**.
 
-The updater erases only the sectors the image occupies, writes it with explicit address pointers, reads back everything written and compares it, then leaves DFU so the keyboard restarts. **Keep settings** (default) leaves the 16 KiB QMK settings sector at `0x08004000` untouched, preserving the VIA keymap and lighting; the firmware still resets them itself if their layout is incompatible. Turned off, that sector is erased and verified blank. Full-image tools such as QMK Toolbox overwrite it either way. If a flash is interrupted, enter DFU again and repeat; the bootloader is in ROM.
+Keep power connected through verification and restart. The updater reads the existing loader and leaves a matching one intact. It writes and checks the primary application before replacing a different loader. The reset vectors are written last, then the updater reads everything back before leaving DFU. It never erases sector 5. An interruption can require the physical DFU procedure above, especially while sector 0 is being replaced.
+
+**Keep settings** (default) skips the 16 KiB QMK settings sector at `0x08004000`. The firmware can still reset settings if their layout is incompatible. With this choice turned off the updater erases that sector and verifies it is blank. Full-image tools such as QMK Toolbox overwrite it either way. Export important VIA mappings and macros before flashing.
 
 The bootloader (`STM32 BOOTLOADER`, 0483:DF11) must be bound to Windows' WinUSB driver once per PC. If the driver is missing, the card shows **Driver needed**. Without downloads: Device Manager › STM32 BOOTLOADER › Update driver › Browse my computer › Let me pick › Universal Serial Bus devices › WinUsb Device. Zadig (WinUSB) and QMK Toolbox's driver installer also work. The updater does not install drivers or certificates itself.
 
-Before writing, the updater requires exactly one bootloader, a DfuSe (DFU 1.1a) interface whose memory layout starts at `0x08000000` with the settings sector where this board keeps it, and enough writable flash for the image. The image's vectors, DFU suffix target (0483:DF11) and CRC are checked too.
+Before writing, the updater requires exactly one bootloader, a DfuSe (DFU 1.1a) interface with the expected sector layout at `0x08000000` and enough accessible flash for the image. It checks the loader and application vectors, their SHA-256 digests, the DFU suffix target (0483:DF11) and the CRC.
 
 ## Radio (LKBT51)
 

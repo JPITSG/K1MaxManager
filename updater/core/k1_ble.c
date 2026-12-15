@@ -170,5 +170,5 @@ const char *k1_ble_set_rgb(const k1_ble_io *io, const char *version, bool on, co
             if (value[2] != 'P') return "Invalid RGB reply. Check both firmware versions.";
         }
     }
-    return "No keyboard acknowledgement. Check keyboard 0.0.2 and retry.";
+    return "No keyboard reply. Wake the keyboard and retry.";
 }

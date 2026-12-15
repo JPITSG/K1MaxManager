@@ -4,7 +4,7 @@
 
 ## First physical test
 
-1. Use the [wired updater](windows-updater.md) to install keyboard **0.0.3** first and radio **0.3.0** second. Check both installed versions. These are the receivers for the test. The wireless payload is a second copy of this same radio image.
+1. Check both installed versions. The user confirmed the final verification on keyboard **0.0.3** and radio **0.3.0**. Keyboard **0.0.4** retains the test on Slot A. Use the [wired updater](windows-updater.md) for missing updates. The wireless payload is a second copy of this same radio image.
 2. Select this PC's BT slot. Make sure the keyboard is awake and charged to at least 30%. Unplug USB and confirm normal typing. USB power is also allowed, but the transfer always uses Bluetooth.
 3. Choose **Stage image** and confirm. Allow several minutes. Avoid typing or changing slots. Radio traffic and flash programming can delay input.
 4. After the first few percent, choose **Pause transfer**. Wait for **Transfer paused** and choose **Resume test**. The Activity log should report a nonzero count already verified. With an interrupted partial page, progress can go back by up to 1,023 bytes. Closing the app requests a pause. After restarting, **Stage image** discovers saved progress.
@@ -18,10 +18,10 @@ The board linker script limits loadable application data to the first 128 KiB an
 
 | Region | Purpose |
 |---|---|
-| `0x08000000–0x08003FFF` | Existing vectors |
+| `0x08000000–0x08003FFF` | Phase 3 vectors, replaced by the recovery loader in Phase 4 |
 | `0x08004000–0x08007FFF` | Existing QMK settings |
 | `0x08008000–0x0801FFFF` | Existing application and initializers |
-| `0x08020000–0x0803FFFF` | Sector 5, reserved for the stage-only test |
+| `0x08020000–0x0803FFFF` | Sector 5, shared with the future alternate keyboard image |
 
 The test writes a 320-byte signed ticket followed by exactly 99,588 image bytes. It programs only blank bytes of an authorized page. An exact prefix left by an interrupted write can be reused. A conflict or failed readback stops the test. There is **no erase path**. The copy remains in flash even when power is removed. Future use for a different payload requires a separately designed storage lifecycle.
 
@@ -39,6 +39,6 @@ The first 20 blocks carry the signed ticket, held in RAM until verified. The rec
 
 The 64-byte manifest binds the `K1-STAGE3-LKBT51` domain, USB VID/PID, radio version, image length and SHA-256. The 256-byte signature uses [RSA-2048, exponent 65537, PKCS#1 v1.5 with SHA-256](https://www.rfc-editor.org/rfc/rfc8017#section-8.2). The keyboard checks the exact pinned manifest and complete signature encoding before programming. The Windows build independently verifies the public signature and all page hashes.
 
-The one-off [issuer](../scripts/phase3_ticket.py) generated a disposable test key in memory. Only the public key, signature and pins are checked in. Normal builds do not generate keys. Deliberately issuing a different test ticket changes the keyboard firmware and requires a new wired installation. **This test key and verifier are not a production boot trust root.** Phase 4 needs an independently reviewed boot and recovery design with owner-controlled signing and rollback policy.
+The one-off [issuer](../scripts/phase3_ticket.py) generated a disposable test key in memory. Only the public key, signature and pins are checked in. Normal builds do not generate keys. Deliberately issuing a different test ticket changes the keyboard firmware and requires a new wired installation. The [Phase 4 loader](recovery-loader.md) ignores this ticket and uses a separate policy for executable code. The stage-only receiver refuses access while running from Slot B.
 
 [Host tests](../tests/stage.c) exercise the production sender and receiver with simulated flash and transport, including tampering, power refusal, interrupted writes, stale acknowledgements, resume and preservation of the active region. [Radio tests](../tests/test_radio_vendor.py) execute the actual ATT and SPI handlers. [Validation](validation.md) separates these results from physical acceptance.

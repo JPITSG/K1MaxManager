@@ -91,6 +91,16 @@ static void image_tests(const char *dist_keyboard, const char *dist_radio, const
         k1_dfu_target target = {.descriptor = {0, 4, 2048, 0x011A}};
         assert(k1_dfuse_parse_layout("@Internal Flash  /0x08000000/04*016Kg,01*064Kg,01*128Kg", &target.layout));
         assert(!k1_dfuse_plan_check(&target, image, body, true)); /* No code in the settings sector. */
+        assert(!memcmp(image+0x3F00, "K1BOOT4", 8));
+        // Repair the outer CRC after each mutation to exercise both inner hashes.
+        const unsigned positions[] = {64, 0x3F20, 0x3FE0, 0x8004, 0x8800};
+        for (unsigned i=0;i<sizeof(positions)/sizeof(positions[0]);++i) {
+            unsigned off=positions[i];
+            image[off]^=1;
+            put32(image+length-4,k1_crc32_update(UINT32_MAX,image,length-4));
+            assert(k1_keyboard_image_check(image,length,NULL));
+            image[off]^=1;
+        }
     }
     file = dist_radio ? fopen(dist_radio, "rb") : NULL;
     if (file) {
@@ -282,10 +292,16 @@ static void dfu_tests(void) {
     for (size_t i = 0x4000; i < 0x8000; ++i) assert(d.flash[i] == 0xC3);
     for (size_t i = body; i < 0x20000; ++i) assert(d.flash[i] == 0xFF); /* Rest of the last erased sector. */
     assert(!memcmp(d.flash + 0x20000, before_tail, sizeof(before_tail))); /* Unused 128 KiB sector. */
-    assert(d.last_stage_done[0] == 4 && d.last_stage_done[1] == body - 0x4000 && d.last_stage_done[2] == body - 0x4000);
+    assert(d.last_stage_done[0] == 3 && d.last_stage_done[1] == body - 0x4000 && d.last_stage_done[2] == body - 0x4000);
     assert(d.last_stage_total[1] == d.last_stage_done[1] && d.last_stage_total[2] == d.last_stage_done[2]);
     assert(d.sleeps > 0);
 
+    // A repeat installation must leave an identical loader intact.
+    dfu_reset(&d);
+    memcpy(d.flash, image, 0x4000);
+    assert(dfu_run(&d, image, body, true, error)==K1_OK && d.erases==3);
+    assert(d.last_stage_done[1]==body-0x8000 && d.last_stage_done[2]==body-0x4000);
+    assert(!memcmp(d.flash,image,0x4000));
     /* Settings reset: sector 1 erased and verified blank, never written. */
     dfu_reset(&d);
     assert(dfu_run(&d, image, body, false, error) == K1_OK && d.erases == 5);
@@ -299,12 +315,28 @@ static void dfu_tests(void) {
     assert(dfu_run(&d, image, body, true, error) == K1_OK);
 
     /* A programming error stops before verify/leave and reports the address. */
-    dfu_reset(&d); d.fail_write_at = 9; /* First chunk after the skipped settings sector. */
+    dfu_reset(&d); d.fail_write_at = 1; /* Application must come first. */
     assert(dfu_run(&d, image, body, true, error) == K1_EFAIL && !d.reset);
     assert(strstr(error, "Write 0x08008000 failed: errWRITE"));
     /* A bad cell is caught by read-back. */
     dfu_reset(&d); d.corrupt_after = 12;
     assert(dfu_run(&d, image, body, true, error) == K1_EFAIL && !d.reset && strstr(error, "Verify mismatch at 0x"));
+
+    assert(d.erases == 3 && d.flash[0] == 0x5A);
+    /* Any interrupted chunk in the loader must leave the reset vector blank.
+     * Earlier interruptions keep the previous first sector byte-for-byte. */
+    unsigned app_chunks = (body - 0x8000 + 2047)/2048;
+    for (unsigned cut = 1; cut <= app_chunks+9; ++cut) {
+        dfu_reset(&d); d.fail_write_at = cut;
+        assert(dfu_run(&d, image, body, true, error) == K1_EFAIL && !d.reset);
+        for (unsigned i=0; i<(cut <= app_chunks ? 0x4000u : 8u); ++i)
+            assert(d.flash[i] == (cut <= app_chunks ? (uint8_t)(0x5A ^ (i>>9)) : 0xFF));
+        for (unsigned i=0x4000; i<0x8000; ++i) assert(d.flash[i]==0xC3);
+        assert(!memcmp(d.flash+0x20000, before_tail, sizeof(before_tail)));
+    }
+    dfu_reset(&d); d.corrupt_after = app_chunks+1;
+    assert(dfu_run(&d, image, body, true, error)==K1_EFAIL && !d.reset);
+    for (unsigned i=0;i<8;++i) assert(d.flash[i]==0xFF);
 
     /* Plan refusals never touch the device. */
     k1_dfu_target target = {.descriptor = {0, 4, 2048, 0x011A}};
@@ -338,6 +370,7 @@ typedef struct {
     unsigned head, count;
     /* Keyboard MCU. */
     int transport, usb_pin, diag_protocol;
+    char boot_slot;
     bool diag_supported, maintenance, cs_high;
     unsigned resumes, updates, cs_lows, maintenance_ready_errors;
     /* Radio. */
@@ -498,7 +531,8 @@ static int sim_write(void *ctx, const uint8_t *report, unsigned length) {
                 reply[3] = !r->maintenance; /* READY negotiated outside maintenance. */
                 reply[6] = r->maintenance && r->maintenance_ready_errors ? 1 : 0;
                 reply[24] = r->maintenance;
-                factory_send(r, reply, 26);
+                if (r->boot_slot) { reply[26]='B'; reply[27]=(uint8_t)r->boot_slot; }
+                factory_send(r, reply, 28);
             } else if (raw[2] == 4) {
                 assert(!memcmp(raw + 3, "UPDATE", 6));
                 r->maintenance = true; ++r->updates;
@@ -744,6 +778,7 @@ static void rgb_tests(void) {
             assert(k1_ble_set_rgb(&io,"0.2.8",on,nonce) && !s.requests && !s.reads);
             const char *why=k1_ble_set_rgb(&io,"0.2.9",on,nonce);
             assert((why==NULL)==(c==RGB_OK || c==RGB_RETRY));
+            if (c==RGB_DROP) assert(why && !strstr(why,"0.0.2"));
             if (c==RGB_SHORT) { assert(!s.requests); continue; }
             assert(s.write[3]==on && s.waits<=2240 && s.reads<=17);
             if (c==RGB_RETRY) assert(s.requests==2);
@@ -766,7 +801,11 @@ static void radio_tests(void) {
     k1_bridge_init(&bridge, &io);
     assert(k1_bridge_probe(&bridge, true, &probe) == K1_OK && probe.bridge && probe.transport == 2 && probe.usb_power);
     assert(probe.diag_protocol == 2 && probe.radio_read && probe.radio_ok && !strcmp(probe.radio_version, "0.2.7"));
-    assert(r->count == 0); /* The version continuation report was consumed. */
+    assert(!probe.boot_slot && r->count == 0); /* Legacy status, version continuation consumed. */
+    for (char slot='A'; slot<='C'; ++slot) {
+        r->boot_slot=slot;
+        assert(k1_bridge_probe(&bridge, false, &probe)==K1_OK && probe.boot_slot==(slot=='C' ? 0 : slot));
+    }
     r = radio_reset(); io.ctx = r; r->transport = 1; r->drop_query_60 = 9;
     k1_bridge_init(&bridge, &io);
     assert(k1_bridge_probe(&bridge, true, &probe) == K1_OK && probe.transport == 1 && !probe.radio_read);

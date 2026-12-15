@@ -172,6 +172,7 @@ class KeychronRadioUpdate {
        ", last command="+b[11].ToString("X2")+", sequence="+b[12]+", captures="+b[13]+
        ", sent="+BitConverter.ToUInt32(b,14)+", reads="+BitConverter.ToUInt32(b,18)+", READY timeouts="+BitConverter.ToUInt32(b,22)+
        (b[4]>=2 ? ", maintenance="+b[26]+", OTA="+b[27] : ""));
+   if(b[4]==2 && b[28]=='B' && (b[29]=='A' || b[29]=='B'))Log("Running keyboard slot "+(char)b[29]);
    return b;
  }
  static void EnterMaintenance() {

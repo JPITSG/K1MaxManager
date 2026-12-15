@@ -29,8 +29,14 @@ static void sha_block(uint32_t h[8], const uint8_t *p) {
     for (int i = 0; i < 64; ++i) {
         uint32_t t1 = s[7] + (ror(s[4], 6) ^ ror(s[4], 11) ^ ror(s[4], 25)) + ((s[4] & s[5]) ^ (~s[4] & s[6])) + sha_k[i] + w[i];
         uint32_t t2 = (ror(s[0], 2) ^ ror(s[0], 13) ^ ror(s[0], 22)) + ((s[0] & s[1]) ^ (s[0] & s[2]) ^ (s[1] & s[2]));
-        memmove(s + 1, s, 7 * sizeof(uint32_t));
-        s[4] += t1;
+        // Avoid a libc memmove per round in the freestanding reset path.
+        s[7] = s[6];
+        s[6] = s[5];
+        s[5] = s[4];
+        s[4] = s[3] + t1;
+        s[3] = s[2];
+        s[2] = s[1];
+        s[1] = s[0];
         s[0] = t1 + t2;
     }
     for (int i = 0; i < 8; ++i) h[i] += s[i];

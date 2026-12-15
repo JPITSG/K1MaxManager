@@ -77,12 +77,37 @@ void k1_hex(const uint8_t *data, size_t length, char *out) {
 
 /* ---- Images ------------------------------------------------------------- */
 
+static const char *check_factory(const uint8_t *data, size_t body) {
+    // All offsets are relative to the wired image at 0x08000000.
+    const uint8_t *policy = data + 0x3F00;
+    uint32_t entry = le32(data+4);
+    if (le32(data) != 0x2000FFC0 || !(entry & 1) || entry < 0x08000040 || entry >= 0x08003F00)
+        return "Invalid recovery loader vectors";
+    uint8_t hash[32];
+    k1_sha256(data, 0x3FE0, hash);
+    if (memcmp(hash, data+0x3FE0, 32)) return "Damaged recovery loader";
+    if (body <= 0x8400 || body > 0x20000 || !le32(policy+8) || le32(policy+8) > 9999 ||
+        le32(policy+12) != body-0x8000 || le32(policy+16) <= 1024 || le32(policy+16) > 96*1024 || le32(policy+20) > 1)
+        return "Invalid recovery layout";
+    uint32_t stack = le32(data+0x8000), reset = le32(data+0x8004);
+    if (stack <= 0x20000000u || stack > 0x20010000u || (stack & 7) ||
+        !(reset & 1) || reset < 0x08008400u || reset >= K1_KB_FLASH_BASE+body)
+        return "Invalid factory application vectors";
+    k1_sha256(data+0x8000, body-0x8000, hash);
+    if (memcmp(hash, policy+24, 32)) return "Factory application digest mismatch";
+    return NULL;
+}
+
 const char *k1_keyboard_image_check(const uint8_t *data, size_t length, size_t *body_length) {
     /* Mirrors scripts/manage.py validate_binary, plus the suffix target. */
     if (length <= 32768 || length > 256 * 1024 + 16) return "Keyboard image does not fit the STM32F401 flash layout";
     uint32_t stack = le32(data), reset = le32(data + 4);
     if (!(stack > 0x20000000u && stack <= 0x20010000u && stack % 8 == 0)) return "Keyboard image has an invalid stack pointer";
-    if (!((reset & 1) && reset >= 0x08008000u && reset < K1_KB_FLASH_BASE + length - 16)) return "Keyboard image has an invalid reset vector";
+    if (!memcmp(data+0x3F00, "K1BOOT4", 8)) {
+        const char *error = check_factory(data, length-16);
+        if (error) return error;
+    } else if (!((reset & 1) && reset >= 0x08008000u && reset < K1_KB_FLASH_BASE + length - 16))
+        return "Keyboard image has an invalid reset vector";
     if (memcmp(data + length - 8, "UFD\x10", 4)) return "Keyboard image lacks a DFU suffix";
     if (le32(data + length - 4) != k1_crc32_update(0xFFFFFFFFu, data, length - 4)) return "Keyboard image DFU checksum mismatch";
     if (le16(data + length - 14) != 0xDF11 || le16(data + length - 12) != 0x0483) return "Keyboard image is not for the STM32 DFU bootloader";

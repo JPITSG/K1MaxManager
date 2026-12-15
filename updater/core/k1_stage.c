@@ -40,7 +40,7 @@ static void packet(uint8_t frame[20], const uint8_t id[4], unsigned index, const
 }
 
 const char *k1_ble_stage(const k1_ble_io *io, const char *version, const uint8_t nonce[4], const k1_stage_job *job) {
-    if (strcmp(version, K1_STAGE_VERSION)) return "Stage test requires keyboard 0.0.3 and radio 0.3.0.";
+    if (strcmp(version, K1_STAGE_VERSION)) return "Staging requires radio " K1_STAGE_VERSION ". Update the radio over USB.";
     if (!job || !job->image || job->size != K1_STAGE_BYTES ||
         k1_radio_image_check(job->image, job->size, K1_STAGE_VERSION))
         return "Invalid bundled radio image.";
