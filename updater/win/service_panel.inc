@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Live service details. Keep location data off the dashboard and out of logs.
 namespace panel {
 constexpr int width=634, height=776;

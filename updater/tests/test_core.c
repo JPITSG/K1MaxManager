@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Host tests for the updater core against simulated devices: an STM32 DfuSe
 // system bootloader and the keyboard's raw HID bridge with an LKBT51 radio.
 // The simulators follow the device behavior the firmware and the hardware-

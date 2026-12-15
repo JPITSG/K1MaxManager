@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // A modal editor keeps the location in memory only for this interaction.
 // The BLE worker returns status separately so coordinates never reach logs.
 namespace solar_ui {

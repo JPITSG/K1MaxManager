@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Native Windows Runtime GATT client. All waits run on the updater worker.
 #define NOMINMAX
 #include "bluetooth.h"

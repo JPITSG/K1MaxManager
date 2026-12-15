@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Portable K1 Max updater core: image checks, STM32 DfuSe flashing and the
 // LKBT51 radio update protocol through the keyboard's raw HID bridge. All I/O
 // goes through callbacks so the same code runs against Windows devices and

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 """Build a wired factory image and its separately linked, device-free B fixture."""
 from pathlib import Path
 import hashlib

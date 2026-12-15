@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Operations requiring admin rights run in a separate, fixed-command process.
 // No service path, payload, account, or command line is accepted over IPC.
 #define NOMINMAX

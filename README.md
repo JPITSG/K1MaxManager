@@ -104,4 +104,6 @@ K1MaxManager is an independent project and is not affiliated with or endorsed by
 
 ## License
 
-GPL-2.0-or-later; see [LICENSE](LICENSE) and [source and licensing](docs/provenance.md).
+K1MaxManager is released under the [MIT License](LICENSE).
+
+The keyboard firmware is the exception, because it builds on Keychron's QMK firmware. `firmware/`, `patches/`, `via/` and files marked `GPL-2.0-or-later` stay under the [GNU GPL version 2 or later](LICENSES/GPL-2.0-or-later.txt), and so do keyboard images built from them. The radio patcher does not include Keychron's radio firmware. It downloads Keychron's public image and patches it on your machine. See [source and licensing](docs/provenance.md) for details.

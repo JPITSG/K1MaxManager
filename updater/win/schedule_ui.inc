@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Convert each UTC instant separately. The offset can cross a day boundary
 // or a daylight-saving change. Never derive the time zone from longitude.
 namespace service_ui {

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Independent solar lighting with in-memory settings and UTC deadlines.
 #include "shared.h"
 #include "connection.h"

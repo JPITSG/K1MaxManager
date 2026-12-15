@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Bluetooth link test and keyboard-confirmed RGB control.
 #pragma once
 #include "k1core.h"

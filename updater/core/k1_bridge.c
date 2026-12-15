@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // LKBT51 radio maintenance and update through the keyboard's raw HID bridge.
 // This is a direct port of scripts/KeychronRadioUpdate.cs, whose transfers
 // were verified on hardware (docs/radio-updater.md). Keep the two in step.

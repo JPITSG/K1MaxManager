@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Phase 3 sends only the bundled, signed test object. Installation has no
 // opcode. The only resume cursor is the one returned by the keyboard.
 #include "k1_ble.h"

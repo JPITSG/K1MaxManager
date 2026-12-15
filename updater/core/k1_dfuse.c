@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // STM32 system-bootloader flashing (USB DFU 1.1 with ST's DfuSe extensions,
 // UM0424/AN3156): erase sectors, program with explicit address pointers,
 // read back everything written, then leave DFU to start the application.

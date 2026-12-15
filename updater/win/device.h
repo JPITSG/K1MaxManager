@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Windows USB access: enumeration, the keyboard's raw HID interface and the
 // STM32 system bootloader through WinUSB.
 #pragma once

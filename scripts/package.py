@@ -9,7 +9,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 epoch = json.loads((ROOT / "dependencies.lock.json").read_text())["source_date_epoch"]
-names = ["README.md", "LICENSE", "Makefile", "build.sh", ".gitignore", ".gitattributes",
+names = ["README.md", "LICENSE", "LICENSES", "Makefile", "build.sh", ".gitignore", ".gitattributes",
          "requirements-build.txt", "dependencies.lock.json", "firmware", "scripts", "tests", "patches", "via", "docs",
          "updater", ".github"]
 paths = []

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Windows K1 Max raw-HID radio diagnostic and version-locked updater.
 // Build/run with radio-update.ps1. Protocol evidence: docs/radio-updater.md.
 using System;

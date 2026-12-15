@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // K1 Max Manager: one window, bundled keyboard and radio images.
 // Device work runs on a worker thread; this file owns the UI and the state.
 #define NOMINMAX

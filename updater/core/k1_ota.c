@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Phase 5 sender. A transport ACK is never proof of a successful install.
 #include "k1_ota.h"
 #include "../../firmware/k1max_ansi_rgb/app/radio_install.h"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 namespace service_ui {
 using lighting::Action;
 using lighting::Status;

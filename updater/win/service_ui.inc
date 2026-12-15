@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 namespace service_ui {
 constexpr UINT updated=WM_APP+29;
 struct Work {

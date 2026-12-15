@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Preview builds only (-DK1_PREVIEW): fixed UI states for screenshots. No
 // device access; never part of the shipped updater.
 void preview_state(const std::wstring &command_line) {

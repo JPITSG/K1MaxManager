@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // User-scoped persistent CNG signing. No export of private material and
 // no key replacement. A missing key during a wireless update is an error.
 #include "owner.h"

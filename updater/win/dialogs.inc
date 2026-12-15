@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Native modal dialogs. Use static controls for screen-reader access,
 // and measure the wrapped copy with the same fonts used on the main window.
 namespace dialogs {

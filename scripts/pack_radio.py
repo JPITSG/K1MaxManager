@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 """Independent 4 KiB fixed-Huffman DEFLATE records for the STM32."""
 import struct
 import zlib

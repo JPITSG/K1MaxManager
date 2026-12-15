@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT
 // Native device interfaces let LocalService test a paired keyboard without
 // a desktop, UI consent flow, manager process, or user profile.
 #include "connection.h"
