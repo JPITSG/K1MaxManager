@@ -84,6 +84,14 @@ On Windows 11 the app requests [temporary high throughput](https://learn.microso
 
 Discovery and the initial keyboard challenge share a 25-second asynchronous wait budget. The updater retries the read-only version request after missed replies. It can recheck power for about four seconds while the first post-sleep reading arrives. The 30% keyboard and 60% radio battery requirements are unchanged. During authorization, the app shows the acknowledged block count out of 232. Each advancing header reply renews a 15-second wait budget. Restart and local radio installation have separate waits. If a keyboard remains offline, select its paired BT slot and tap Shift once before retrying.
 
+## Bluetooth access during discovery
+
+After checking the model and radio version, Manager requests only the required value on the vendor service. Activity shows `1912/2B12` for updates, RGB and solar settings or `1912/2B15` for **Test Bluetooth**. A **Verified** result on the Lighting card describes the service's last check. Manager opens its own connection.
+
+If Windows denies discovery of that value or reports a sharing conflict, Manager closes its Bluetooth handles and tries once more after half a second. It keeps the original startup deadline, checks the same paired device and radio revision again, [requests access](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.requestaccessasync) and [opens the service for shared use](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.openasync). A permission refusal or another discovery failure ends the attempt. This retry covers discovery only. It never repeats a firmware command.
+
+For an initial discovery failure before **encrypted update channel ready**, the transfer has not started. Leave the Lighting Service installed. Close any other keyboard utilities, reopen Manager and retry the same action. If access still fails, use **Copy log** before closing Manager.
+
 ## Logs
 
 **Copy log** copies every Activity entry from the current session, including earlier lines trimmed from the scrolling display. It works during a transfer and ignores the current text selection. The button briefly reads **Copied** on success or **Retry copy** if the clipboard is unavailable. Raw USB reports stay in the local file.
@@ -114,4 +122,4 @@ On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` 
 
 ## Verification status
 
-The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user also confirmed RGB, staging and the Phase 4 wired test. The user confirmed the Phase 5 update to 0.0.6 over Bluetooth. The user also reported successful Phase 6 upgrades, with repeated keypresses during startup at 0%. The wake changes are pending physical testing. The radio protocol itself is the one previously verified with the C# updater.
+The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user also confirmed RGB, staging and the Phase 4 wired test. The user confirmed the Phase 5 update to 0.0.6 over Bluetooth. The user reported successful Phase 6 upgrades with repeated keypresses during startup at 0%, then confirmed both Bluetooth update paths worked after the wake changes. Recovery from a Windows discovery denial still needs physical testing. The radio protocol itself is the one previously verified with the C# updater.

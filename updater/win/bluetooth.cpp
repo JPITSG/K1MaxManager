@@ -2,6 +2,7 @@
 // Native Windows Runtime GATT client. All waits run on the updater worker.
 #define NOMINMAX
 #include "bluetooth.h"
+#include "ble_discovery.h"
 #include "bundle.h"
 #include "owner.h"
 #include "k1_ota.h"
@@ -81,13 +82,12 @@ struct String {
     ~String() { WindowsDeleteString(value); }
 };
 
-struct Failure { std::string message; };
-
 void check(HRESULT hr, const char *where) {
     if (FAILED(hr)) {
         char error[150];
         snprintf(error, sizeof(error), "%s (Windows 0x%08lX)", where, (unsigned long)hr);
-        throw Failure{error};
+        throw Failure{error, hr == E_ACCESSDENIED ? Issue::Access :
+                       hr == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION) ? Issue::Sharing : Issue::Other};
     }
 }
 
@@ -133,7 +133,8 @@ void check_gatt(G::GattCommunicationStatus status, const char *where) {
     if (status != G::GattCommunicationStatus_Success) {
         const char *reason = status == G::GattCommunicationStatus_Unreachable ? "unreachable" :
                              status == G::GattCommunicationStatus_AccessDenied ? "access denied" : "protocol error";
-        throw Failure{std::string(where) + ": " + reason};
+        throw Failure{std::string(where) + ": " + reason,
+                      status == G::GattCommunicationStatus_AccessDenied ? Issue::Access : Issue::Other};
     }
 }
 
@@ -157,6 +158,8 @@ template<class T, class U> ComPtr<T> unique_uuid(const List<U> &items, const GUI
 struct OpenRequest {
     HSTRING id;
     Op<B::BluetoothLEDevice *> operation;
+    G::IGattDeviceService3 *service = nullptr;
+    Op<E::DeviceAccessStatus> access = {};
 };
 bool ui_initialized;
 
@@ -185,9 +188,7 @@ ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window, std::wstring &identit
     }
     if (!id.value) throw Failure{"No paired Keychron K1 Max. Pair in Windows and select its BT slot."};
 
-    std::wstring selected = WindowsGetStringRawBuffer(id.value, nullptr);
-    if (!identity.empty() && identity != selected) throw Failure{"Paired keyboard changed during the update."};
-    identity = selected;
+    pin_keyboard(identity, WindowsGetStringRawBuffer(id.value, nullptr));
 
     // FromIdAsync must start on the UI thread for Windows consent. The
     // operation is agile and the worker owns its wait and the resulting device.
@@ -214,18 +215,22 @@ List<G::GattDeviceService> services(B::IBluetoothLEDevice *device, const Startup
     return list;
 }
 
-List<G::GattCharacteristic> characteristics(const ComPtr<G::IGattDeviceService> &service, const Startup &limit) {
+List<G::GattCharacteristic> characteristics(const ComPtr<G::IGattDeviceService> &service, const Startup &limit,
+                                           const char *where, const GUID *uuid = nullptr) {
     ComPtr<G::IGattDeviceService3> client;
-    check(service.As(&client), "Open GATT service");
+    check(service.As(&client), where);
     Op<G::GattCharacteristicsResult *> query;
-    check(client->GetCharacteristicsWithCacheModeAsync(B::BluetoothCacheMode_Uncached, &query), "Discover characteristics");
+    if (uuid)
+        check(client->GetCharacteristicsForUuidWithCacheModeAsync(*uuid, B::BluetoothCacheMode_Uncached, &query), where);
+    else
+        check(client->GetCharacteristicsWithCacheModeAsync(B::BluetoothCacheMode_Uncached, &query), where);
     ComPtr<G::IGattCharacteristicsResult> result;
-    finish(query, result.GetAddressOf(), "Discover characteristics", limit);
+    finish(query, result.GetAddressOf(), where, limit);
     G::GattCommunicationStatus status;
-    check(result->get_Status(&status), "Get characteristics");
-    check_gatt(status, "Get characteristics");
+    check(result->get_Status(&status), where);
+    check_gatt(status, where);
     List<G::GattCharacteristic> list;
-    check(result->get_Characteristics(&list), "Get characteristics");
+    check(result->get_Characteristics(&list), where);
     return list;
 }
 
@@ -267,6 +272,13 @@ void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned le
     check_gatt(status, step);
 }
 
+template<class T> void close_object(ComPtr<T> &object) {
+    if (!object) return;
+    ComPtr<F::IClosable> close;
+    if (SUCCEEDED(object.As(&close))) close->Close();
+    object.Reset();
+}
+
 struct Session {
     const k1_hid_io &io;
     BluetoothAction action;
@@ -303,13 +315,13 @@ struct Session {
             limit.until = GetTickCount64()+15000;
         PostMessageW(window, WM_K1_STEP, phase, MAKELPARAM(done,total));
     }
-    void release_rate() {
-        if (!preferred) return;
-        ComPtr<F::IClosable> close;
-        if (SUCCEEDED(preferred.As(&close))) close->Close();
-        preferred.Reset();
+    void disconnect() {
+        mailbox.Reset();
+        close_object(control);
+        close_object(preferred);
+        close_object(device);
     }
-    ~Session() { release_rate(); }
+    ~Session() { disconnect(); }
 };
 
 void request_rate(Session &s) {
@@ -331,7 +343,7 @@ void request_rate(Session &s) {
         s.log("BLE: Windows accepted temporary high throughput.");
     else {
         s.log("BLE: using default connection parameters. Request status " + std::to_string(status) + ".");
-        s.release_rate();
+        close_object(s.preferred);
     }
 }
 
@@ -371,11 +383,27 @@ bool observe(void *ctx, const uint8_t *expected) {
     return false;
 }
 
-std::string connect_device(Session &s) {
+struct Discovery {
+    Session &s;
+    const bool initial;
+    void log(const std::string &line) { s.log(line); }
+    void disconnect() { s.disconnect(); }
+    void wait_for_retry() {
+        for (int i = 0; i < 10; ++i) {
+            s.limit.check_wait("Reopen Bluetooth control service");
+            Sleep(50);
+        }
+        s.limit.check_wait("Reopen Bluetooth control service");
+    }
+    std::string identify();
+    void request_access();
+    void open_shared();
+    void find_mailbox();
+    void secure_mailbox();
+};
+
+std::string Discovery::identify() {
     s.log("BLE: looking for one paired Keychron K1 Max.");
-    bool initial = s.identity.empty();
-    if (s.updating()) s.limit = {GetTickCount64()+25000, s.stage};
-    if (s.solar) s.limit = {GetTickCount64()+25000, nullptr};
     s.step(K1_FIND);
     s.device = paired_keyboard(s.window, s.identity, s.limit);
     B::BluetoothConnectionStatus status;
@@ -393,7 +421,7 @@ std::string connect_device(Session &s) {
     s.log("BLE: services discovered. Reading model and revision.");
     auto info = unique_uuid<G::IGattDeviceService>(list, standard(0x180A), "Device Information service");
     s.control = unique_uuid<G::IGattDeviceService>(list, vendor(0x1912), "vendor service ending in 1912");
-    auto details = characteristics(info,s.limit);
+    auto details = characteristics(info, s.limit, "Discover Device Information (180A)");
     auto field = [&](unsigned short id, const char *name) {
         auto item = unique_uuid<G::IGattCharacteristic>(details, standard(id), name);
         return read_value(item.Get(), name,s.limit);
@@ -403,6 +431,8 @@ std::string connect_device(Session &s) {
     auto model = field(0x2A24, "Model number");
     if (s.updating()) s.log("BLE: received the model. Reading radio version.");
     auto revision = field(0x2A26, "Radio firmware revision");
+    details.Reset();
+    close_object(info);
     if (pnp.size() == 7) {
         char line[100];
         snprintf(line, sizeof(line), "BLE: PnP source %u, VID %02X%02X, PID %02X%02X.", pnp[0], pnp[2], pnp[1], pnp[4], pnp[3]);
@@ -422,7 +452,6 @@ std::string connect_device(Session &s) {
         s.log("USB: radio version missing or differs from Bluetooth. Skipping SPI query. Rescan and retry.");
         s.observer = nullptr;
     }
-    auto chars = characteristics(s.control,s.limit);
     bool test = s.action == BluetoothAction::Test;
     bool supported = version == "0.3.0" || version == "0.3.1" || version == K1_BUNDLE_RADIO_VERSION;
     if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio) && !supported)
@@ -430,25 +459,82 @@ std::string connect_device(Session &s) {
     if (s.solar && !supported) throw Failure{"Solar settings require radio 0.3.0 or later."};
     if (!test && version != "0.2.9" && !supported)
         throw Failure{"Update both chips over USB for Bluetooth RGB."};
-    s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),
+    return version;
+}
+
+void Discovery::request_access() {
+    s.limit.check_wait("Request access to 1912");
+    ComPtr<G::IGattDeviceService3> client;
+    check(s.control.As(&client), "Get Bluetooth service 1912");
+    s.log("BLE: requesting Windows permission for service 1912.");
+    OpenRequest request{nullptr, {}, client.Get()};
+    check((HRESULT)SendMessageW(s.window, WM_K1_OPEN_BLE, 0, (LPARAM)&request), "Request access to 1912");
+    E::DeviceAccessStatus access;
+    finish(request.access, &access, "Request access to 1912", s.limit);
+    if (access == E::DeviceAccessStatus_DeniedByUser) throw Failure{"Bluetooth access to 1912 denied by user."};
+    if (access == E::DeviceAccessStatus_DeniedBySystem) throw Failure{"Windows denied access to Bluetooth service 1912 (DeniedBySystem)."};
+    if (access != E::DeviceAccessStatus_Allowed) throw Failure{"Windows did not grant access to Bluetooth service 1912."};
+}
+
+void Discovery::open_shared() {
+    s.limit.check_wait("Open shared Bluetooth service 1912");
+    s.log("BLE: Windows granted permission. Opening service 1912 for shared read/write.");
+    ComPtr<G::IGattDeviceService3> client;
+    check(s.control.As(&client), "Get Bluetooth service 1912");
+    Op<G::GattOpenStatus> op;
+    const char *step = "Open shared Bluetooth service 1912";
+    check(client->OpenAsync(G::GattSharingMode_SharedReadAndWrite, &op), step);
+    G::GattOpenStatus status;
+    finish(op, &status, step, s.limit);
+    switch (status) {
+    case G::GattOpenStatus_Success:
+        return;
+    case G::GattOpenStatus_AlreadyOpened:
+        s.log("BLE: Windows reports service 1912 already open.");
+        return;
+    case G::GattOpenStatus_SharingViolation:
+        throw Failure{"Bluetooth service 1912 is busy. Close other keyboard tools and retry."};
+    case G::GattOpenStatus_AccessDenied:
+        throw Failure{"Windows denied shared access to Bluetooth service 1912."};
+    case G::GattOpenStatus_NotFound:
+        throw Failure{"Bluetooth service 1912 disappeared. Check the BT slot and retry."};
+    default:
+        throw Failure{"Windows could not open shared Bluetooth service 1912."};
+    }
+}
+
+void Discovery::find_mailbox() {
+    bool test = s.action == BluetoothAction::Test;
+    const GUID uuid = vendor(test ? 0x2B15 : 0x2B12);
+    const char *step = test ? "Discover test value 1912/2B15" : "Discover control value 1912/2B12";
+    s.limit.check_wait(step);
+    s.log(std::string("BLE: ") + step + ".");
+    auto chars = characteristics(s.control, s.limit, step, &uuid);
+    s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, uuid,
                                                    test ? "Bluetooth test value" : "Bluetooth control value");
+}
+
+void Discovery::secure_mailbox() {
     G::GattCharacteristicProperties properties;
     check(s.mailbox->get_CharacteristicProperties(&properties), "Read Bluetooth properties");
     unsigned required = G::GattCharacteristicProperties_Read | G::GattCharacteristicProperties_WriteWithoutResponse;
-    if (test) required |= G::GattCharacteristicProperties_Notify;
+    if (s.action == BluetoothAction::Test) required |= G::GattCharacteristicProperties_Notify;
     if ((unsigned)properties != required) throw Failure{"Unexpected Bluetooth properties. No write sent."};
     check(s.mailbox->put_ProtectionLevel(G::GattProtectionLevel_EncryptionRequired), "Require encrypted Bluetooth");
     if (s.updating()) s.log("BLE: encrypted update channel ready.");
-    s.revision = version;
-    return version;
+}
+
+std::string connect_device(Session &s) {
+    if (s.updating()) s.limit = {GetTickCount64()+25000, s.stage};
+    if (s.solar) s.limit = {GetTickCount64()+25000, nullptr};
+    Discovery discovery{s, s.identity.empty()};
+    s.revision = discover(discovery);
+    return s.revision;
 }
 
 bool reconnect(void *ctx) {
     auto &s = *static_cast<Session *>(ctx);
-    s.release_rate();
-    s.mailbox.Reset();
-    s.control.Reset();
-    s.device.Reset();
+    s.disconnect();
     try {
         connect_device(s);
         return true;
@@ -530,6 +616,7 @@ LRESULT open_ble_on_ui(LPARAM request) {
         ui_initialized = true;
     }
     try {
+        if (r->service) return r->service->RequestAccessAsync(&r->access);
         auto api = factory<B::IBluetoothLEDeviceStatics>(L"Windows.Devices.Bluetooth.BluetoothLEDevice");
         return api->FromIdAsync(r->id, &r->operation);
     } catch (const Failure &) {

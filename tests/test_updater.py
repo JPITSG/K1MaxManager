@@ -16,6 +16,16 @@ CORE = ROOT / "updater/core"
 
 
 class UpdaterTests(unittest.TestCase):
+    def test_bluetooth_discovery(self):
+        with tempfile.TemporaryDirectory(prefix="k1max-discovery-") as folder:
+            binary = Path(folder) / "test_discovery"
+            flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1", "-g"]
+            if os.environ.get("SANITIZE") == "1":
+                flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+            subprocess.run([os.environ.get("CXX", "c++"), *flags, "-I" + str(ROOT / "updater/win"),
+                            str(ROOT / "updater/tests/test_ble_discovery.cpp"), "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_core_against_simulated_devices(self):
         with tempfile.TemporaryDirectory(prefix="k1max-updater-") as folder:
             binary = Path(folder) / "test_core"

@@ -1,5 +1,13 @@
 # Validation record
 
+[Manager Bluetooth discovery](windows-updater.md#bluetooth-access-during-discovery), 2026-12-15 — During a 0.0.8 to 0.0.9 keyboard update, Windows returned access denied while discovering the vendor characteristics. The radio identity check had succeeded. No update command had been sent. The Lighting Service had previously verified the keyboard. The cause of the Windows refusal is unknown.
+
+**69 test groups passed** with `SANITIZE=1` and Unicorn. The discovery regression reproduced the failure with a single attempt. It covers one recovery, a second denial, changed device or revision, cancellation, and failures during identity, sharing, permission and encryption checks. A separate Wine run exercised the Windows client with simulated WinRT interfaces in ten cases, including both GATT and HRESULT errors. The preview passed 168 display checks. The embedded keyboard, radio and service payloads match the preceding release byte for byte. Physical Bluetooth recovery and the 0.0.9 installation remain unverified.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| K1MaxManager.exe | Keyboard 0.0.9, radio 0.3.2, service 0.0.1 | 1,691,648 | `b29fb55dfc888be2a31481890b5b0708c53ee0c95359e825094c82e085ccb4ae` |
+
 [Solar settings · Phase 2](solar-settings.md), 2026-12-15 — **68 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The new host test connects the Manager sender and keyboard receiver to QMK's wear-leveling code with emulated flash. It checks signed limits, zero values, malformed records, invalid checksums, disconnect, stale requests, an expired transaction, failed writes, lost acknowledgements and verified clearing. It replays intermediate writes, exercises 300 changes across log consolidation and checks every logical byte outside the eight-byte record after restart. A separate SPI test checks correct routing and rejects malformed or cached frames.
 
 An additional local run connected the sender to the TC32 Bluetooth and SPI handlers, compiled STM32 driver, receiver and QMK storage. With deliberate losses it saved, read back after a simulated restart, repeated a save and cleared the record. A simulated 0.0.8 B → 0.0.5 A → 0.0.9 B migration passed. Wine checked 168 dashboard combinations and exercised the Solar settings dialog, including invalid input, decimal comma, save, read, cancellation and confirmed clear. The embedded Lighting Service is identical to 0.0.1. The C# reference self-test passed. Manager was deployed and verified without launching it, updating the service or flashing any hardware. Physical storage and readback after a power cycle remain pending.
