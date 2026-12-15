@@ -1,5 +1,16 @@
 # Validation record
 
+[Lighting Service 0.0.3 · Phase 4](lighting-service.md#automatic-rgb), 2026-12-15 — **70 test groups passed** with `SANITIZE=1` and Unicorn. Coverage includes both hemispheres, the date line, leap day, polar conditions, offsets down to −32768 and up to +32767 seconds, collapsed intervals, exact transition boundaries, missed replies, a mismatched acknowledgement, a keyboard refusal, busy checks, clock changes, invalid settings and clearing. A busy device no longer increases the backoff for a subsequent Bluetooth failure.
+
+An independent local comparison with PyEphem 4.2.1 used the same −50 arcminute solar center threshold with refraction disabled. Across 1,200 sampled events between 64° south and 64° north from 2020 through 2039, the mean absolute difference was 1.3 seconds and the largest was 5 seconds. This compares calculations only. Another 3,000 samples checked the target immediately before and at the calculated transition, including extreme offsets and high latitudes.
+
+Wine passed 196 dashboard checks across both themes and two display scales. Separate checks exercised the editor, service panel and installer with simulated data. The service worker and named pipe ran through two timed transitions with an injected clock, simulated Bluetooth and server PID lookup. The test checked one command per switch, no repeat on inspection, settings changes, an offline keyboard, contention with Manager and cancellation of a pending schedule. The keyboard and radio payloads match the preceding release. **Physical testing of automatic RGB and native Windows timing is pending.**
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Lighting Service | 0.0.3 | 246,784 | `5fa66ac32bb8b3407373df9ce9f893f6155b5684898b3bf5b10f07e7ee9e0cfe` |
+| K1MaxManager.exe | Keyboard 0.0.9, radio 0.3.2, service 0.0.3 | 1,735,680 | `a3fb83b9bf50d02098cd17a7690db0fe55f7b39299410640832d2dce078dd67b` |
+
 [Lighting Service 0.0.2 · Phase 3](lighting-service.md#check-synchronization), 2026-12-15 — **69 test groups passed** with `SANITIZE=1` and Unicorn. The service client ran against the compiled keyboard version and solar receivers with simulated storage. Checks included legacy firmware, zero and signed boundary values, stale and incomplete replies, checksum failure, cancellation, save and clear notifications, invalid records, cache reset and rejection of results overtaken by an edit. No settings write was allowed from the service.
 
 Wine passed 188 dashboard checks in both themes at 96 and 192 DPI. The editor and live panel were checked with synthetic data. A separate local run exercised the worker and named pipe with simulated Bluetooth and server PID lookup. Status queries did not trigger Bluetooth traffic. A clear during an outstanding check discarded the older result. Another harness exercised the embedded service, version, replacement and rollback with simulated service management and directory ownership. Native Windows installation of 0.0.2 and physical synchronization remain pending. Keyboard and radio payloads are unchanged.

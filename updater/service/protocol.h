@@ -7,7 +7,7 @@ namespace lighting {
 inline constexpr wchar_t name[] = L"K1MaxLighting";
 inline constexpr wchar_t display[] = L"K1 Max Lighting Service";
 inline constexpr wchar_t channel[] = L"\\\\.\\pipe\\K1MaxManager.Lighting.v1";
-enum class Command : uint32_t { Status = 1, Probe, Delayed, Details, Saved, Cleared };
+enum class Command : uint32_t { Status = 1, Probe, Delayed, Details, Saved, Cleared, Schedule };
 enum class Solar : uint32_t { Legacy, Pending, Ready, Empty, Invalid, Unsupported };
 enum class Edit : uint32_t { None, Save, Clear };
 enum class State : uint32_t { Waiting, Checking, Confirmed, Offline, Multiple, Identity, Denied,
@@ -36,6 +36,32 @@ struct Details {
     solar_record value{};
 };
 static_assert(sizeof(Details) == 32, "Lighting details ABI");
+
+enum class Target : uint32_t { None, Off, On };
+enum class Delivery : uint32_t { Idle, Pending, Confirmed, Declined, Unconfirmed };
+struct Plan {
+    uint64_t next=0; // next actual change, UTC FILETIME, zero for a constant target
+    Target target=Target::None;
+    uint32_t reserved=0;
+};
+// Only Schedule requests receive this third message. Keep the original
+// Status and Details exchanges compatible with the older Manager.
+struct Schedule {
+    Plan plan{};
+    uint64_t confirmed=0;
+    Target last=Target::None;
+    Delivery delivery=Delivery::Idle;
+    uint32_t error=0, commands=0;
+};
+static_assert(sizeof(Schedule)==40,"Lighting schedule ABI");
+
+inline bool valid_schedule(const Report &r,const Schedule &s) {
+    if (s.plan.target>Target::On || s.last>Target::On || s.delivery>Delivery::Unconfirmed ||
+        bool(s.confirmed)!=(s.last!=Target::None)) return false;
+    if (r.solar!=Solar::Ready) return s.plan.target==Target::None && !s.plan.next && s.delivery==Delivery::Idle;
+    return s.plan.target!=Target::None && s.delivery!=Delivery::Idle &&
+           (s.delivery!=Delivery::Confirmed || s.last==s.plan.target);
+}
 
 inline bool valid_details(const Report &r,const Details &d) {
     if (r.solar==Solar::Legacy || r.solar>Solar::Unsupported || d.edit>Edit::Clear ||

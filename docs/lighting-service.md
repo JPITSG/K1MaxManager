@@ -1,8 +1,39 @@
-# K1 Max Lighting Service · Phase 3
+# K1 Max Lighting Service · Phase 4
 
 The **Lighting** card in `K1MaxManager.exe` installs and manages `K1MaxLighting.exe`. The two executables share a folder under `C:\Program Files\K1MaxManager`. The standalone service starts automatically with Windows and runs under LocalService. Manager can stay closed. Opening Manager, installing a Manager update or deploying the executable leaves the service installation unchanged.
 
-Version **0.0.2** reads [solar settings](solar-settings.md) over Bluetooth and keeps a copy in memory. The keyboard is the only persistent settings store. The service never sends a settings change or RGB command. Phase 4 will calculate solar times and switch RGB.
+Version **0.0.3** reads [solar settings](solar-settings.md) over Bluetooth, calculates sunrise and sunset offline and controls RGB. The keyboard is the only persistent settings store. Valid saved settings activate the schedule when the service starts. Updating Manager alone leaves the installed service unchanged.
+
+## Automatic RGB
+
+On a keyboard already running **0.0.9** with radio **0.3.2**, choose **Lighting → Update service**. Approve the Windows prompt and wait for **Running**, **Verified** and **Synced**. No firmware flash is needed. Open **Manage** to see today's events, the current target, next switch and last command the keyboard acknowledged. All times are in the PC's local time zone.
+
+| Setting | RGB on | RGB off |
+|---|---|---|
+| 0 seconds | Sunset | Sunrise |
+| +3600 seconds | One hour after sunset | One hour before sunrise |
+| −3600 seconds | One hour before sunset | One hour after sunrise |
+
+**Solar settings** previews changes as you type. Saving makes the service fetch and apply the new schedule. **Clear** removes the keyboard record and disables future switches. **Manage → Stop** pauses the service until it starts again, including at the next Windows startup. Neither action resets the current RGB state.
+
+### Quick physical test
+
+1. Note the original offset. Check **Manage → Automatic RGB** for **On · Confirmed** or **Off · Confirmed**.
+2. In **Solar settings**, temporarily adjust the offset to put a switch a few minutes ahead. For example, if sunset is at 18:00 and it is now 18:15, an offset of 1080 seconds previews **RGB on** at 18:18. Check the preview and save. Leave the coordinates alone.
+3. Wait for **Saved values synced**. Verify the date, time and direction under **Next switch**, then close Manager. Keep Windows awake and the paired BT slot selected. Observe the keyboard around that time. The Bluetooth exchange can add a few seconds.
+4. Reopen Manager and verify **Last confirmed command** changed to the expected state and time. Restore the original offset and check that the normal schedule returns.
+
+**Confirmed** records a keyboard acknowledgement. The usual 60-second wireless idle timeout can still turn the lights off. A manual change can also differ from the last automatic command. The service avoids repeating a confirmed command on routine checks. An update to the settings, a service restart or a new interval can change the state again.
+
+**Pending** means the service needs a fresh keyboard check. **Retry pending** means it could not confirm the command. **Declined** means the keyboard explicitly refused it. Check the battery and wake the keyboard, then choose **Check now**. An explicit refusal leaves the service waiting for another check or transition rather than repeatedly requesting light from a low battery.
+
+### Calculation and timing
+
+The service uses the US Naval Observatory's [approximate solar coordinates](https://aa.usno.navy.mil/faq/sun_approx) and [standard horizon definition](https://aa.usno.navy.mil/faq/RST_defs). Sunrise and sunset occur when the solar center crosses 50 arcminutes below a level horizon. Terrain, weather and room lighting can shift actual visibility. The schedule uses UTC instants to whole seconds. Manager converts each timestamp independently, including across daylight-saving changes. The editor marks a switch on an adjacent date with **−1d** or **+1d**.
+
+Positive offsets shorten each night. Negative offsets shorten each day. When both ends meet or cross, the service skips the entire shortened interval. Polar day keeps the base RGB off and polar night keeps it on, subject to the offset at the seasonal boundaries. A missing event appears as a dash. The service looks more than a year ahead and rechecks the forecast at UTC midnight without waking the keyboard.
+
+The service wakes for the next switch, a settings update, a manual check, resume or a retry. Clock changes recalculate the forecast. At a switch the service rechecks the keyboard and current record under the device lock before sending an explicit On or Off. If Bluetooth is unavailable, the service keeps the forecast in memory and retries. A late check applies the current target and skips missed commands. A sleeping PC cannot switch the keyboard until it wakes. Extended sleep, reconnect and manual override tests are part of Phase 5.
 
 ## Check synchronization
 
@@ -23,7 +54,7 @@ Version **0.0.2** reads [solar settings](solar-settings.md) over Bluetooth and k
 | Invalid record | The keyboard reported a damaged record. The service drops the previous values. Use the editor to clear and save a new record. |
 | Update service / Update keyboard | The installed version lacks settings synchronization or storage. |
 
-**Verified** describes the last successful Bluetooth check. **Checks** counts attempts. **Pulls** counts completed record reads, including empty and invalid responses. The service starts with an empty cache, checks on startup, resume, manual request and Manager notifications, and retries failed attempts after 15, 60 and then 300 seconds. A busy keyboard gets a 15-second retry. After success it waits for an event. Opening Manage or leaving it open reads local status without waking the keyboard. For changes made on another host, select this PC’s BT slot and choose **Check Bluetooth**.
+**Verified** describes the last successful Bluetooth check. **Checks** counts attempts. **Pulls** counts completed record reads, including empty and invalid responses. The service starts with an empty cache and retries failed exchanges after 15, 60 and then 300 seconds. A busy keyboard gets a 15-second retry. After success it waits for a scheduled switch or another event. Opening Manage or leaving it open reads local status without waking the keyboard. For changes made on another host, select this PC’s BT slot and choose **Check Bluetooth**.
 
 ## Management and recovery
 
@@ -36,8 +67,9 @@ Administrator approval is needed for system changes. Manager verifies its embedd
 - The independent service uses native [Bluetooth GATT reads](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothleapis/nf-bluetoothleapis-bluetoothgattgetcharacteristicvalue) and [writes](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothleapis/nf-bluetoothleapis-bluetoothgattsetcharacteristicvalue). It groups Device Information and the vendor profile by device container, rejects ambiguous controllers and checks the product name, PnP ID and supported radio version.
 - The encrypted version query uses the existing `OTA_INFO` request with a fresh random challenge. Only a matching confirmed A or B response succeeds. It cannot initiate a transfer. A cross-session mutex serializes foreground device operations and background checks.
 - Once the keyboard confirms a compatible version, the service reads four parts of one snapshot using a separate challenge. It verifies the part numbers, challenge, version marker, coordinate limits and CRC before replacing the cache. A partial reply or a failed integrity check leaves the previous verified data marked as cached. An explicit empty or invalid response removes the cached values.
+- RGB writes use eight-byte messages on the same encrypted channel as the manual controls. A matching request ID, target and keyboard acknowledgement are required. No settings write or firmware operation is available to the automatic controller.
 - Manager reports a verified save or clear without sending the values. The service records the notification time, drops the old data and fetches the keyboard record itself. A reply started before the notification cannot overwrite that change. A successful editor read that differs from the cache or an unconfirmed edit also requests a fresh check. The edit timestamp only covers notifications received during this service session.
-- Manager obtains status through a local named pipe and checks the server PID against Windows Service Control Manager. Service 0.0.1 and the original status command still work. Only a separate details request returns values. The pipe accepts local interactive clients, LocalService and SYSTEM. Other interactive users on the same computer may be able to request the cached location. Use approximate coordinates on shared machines.
+- Manager obtains status through a local named pipe and checks the server PID against Windows Service Control Manager. Services 0.0.1 and 0.0.2 remain usable until the user updates. Only details and schedule requests return settings. The schedule reply adds the target, next switch and delivery status. The pipe accepts local interactive clients, LocalService and SYSTEM. Other interactive users on the same computer may be able to request the cached location. Use approximate coordinates on shared machines.
 - The service keeps no lighting files, registry preferences or logs. Manager excludes the settings from Activity and its log file. Windows maintains [the service registration](https://learn.microsoft.com/en-us/windows/win32/services/database-of-installed-services). Service management runs separately through fixed elevated actions.
 - The private deployment destination is configured outside the source tree. Deployment reads `~/.config/k1maxmanager/deploy.json` with a `target` string for OpenSSH and an optional numeric `port`. Use existing SSH keys or an agent and a verified host key. Keep credentials, host details and machine logs out of the repository.
 

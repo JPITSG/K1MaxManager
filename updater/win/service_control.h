@@ -9,14 +9,17 @@ enum class Status { Checking, Absent, Stopped, Running, Pending, Conflict, Unava
 struct Snapshot {
     Status status = Status::Checking;
     std::wstring version;
-    bool automatic = false, live = false;
+    bool auto_start = false, live = false;
     DWORD error = 0;
     Report info{};
     bool detailed = false;
     Details cache{};
+    bool scheduling = false;
+    Schedule automatic{};
     void forget_details() {
         SecureZeroMemory(&cache,sizeof(cache));
-        detailed=false;
+        SecureZeroMemory(&automatic,sizeof(automatic));
+        scheduling=detailed=false;
     }
 };
 inline constexpr wchar_t directory[] = L"C:\\Program Files\\K1MaxManager";

@@ -79,7 +79,7 @@ Card card() {
     c.keys[0]=L"Startup";
     c.keys[1]=L"Bluetooth";
     c.keys[2]=L"Solar sync";
-    c.values[0]=installed() ? (s.automatic ? L"Automatic" : L"Manual / disabled") : L"—";
+    c.values[0]=installed() ? (s.auto_start ? L"Automatic" : L"Manual / disabled") : L"—";
     c.values[1]=link();
     c.values[2]=sync_status();
     if (app.job==JOB_SERVICE) {
@@ -88,11 +88,12 @@ Card card() {
         c.hint=L"Waiting for Windows to finish the service operation.";
     } else if (s.status==Status::Absent) {
         c.pill=L"Not installed";
-        c.hint=L"Sync solar settings from the keyboard, even when Manager is closed.";
+        c.hint=L"Use the keyboard’s solar settings to switch RGB automatically, even with Manager closed.";
     } else if (s.status==Status::Running) {
         c.pill=L"Running";
         c.tone=Tone::Success;
         c.hint=!s.live ? L"Windows reports the service is running. Waiting for the local status channel." :
+               s.info.state==State::Confirmed && s.info.solar==Solar::Ready ? verified()+L"\nSee Manage for the RGB schedule." :
                s.info.state==State::Confirmed ? verified()+L"\nLast check at "+timestamp(s.info.confirmed)+L"." :
                s.info.state==State::Checking ? L"The service is checking the keyboard over Bluetooth." :
                s.info.next ? L"Next check at "+timestamp(s.info.next)+L". Select this PC’s BT slot and keep the keyboard nearby." :
@@ -100,7 +101,7 @@ Card card() {
     } else if (s.status==Status::Stopped) {
         c.pill=L"Stopped";
         c.tone=Tone::Warning;
-        c.hint=L"Start the Windows service to check Bluetooth when Manager is closed.";
+        c.hint=L"Start the service to apply the solar schedule saved on your keyboard.";
     } else if (s.status==Status::Unavailable || s.status==Status::Conflict) {
         c.pill=L"Unavailable";
         c.tone=Tone::Error;
@@ -111,7 +112,7 @@ Card card() {
         c.hint=L"Reading service information from Windows…";
     }
     if (installed() && primary()==Action::Update)
-        c.hint=L"Update the service to sync solar settings from your keyboard. It will restart automatically.";
+        c.hint=L"Update to enable automatic RGB using the solar settings saved on your keyboard.";
     return c;
 }
 } // namespace service_ui

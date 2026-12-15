@@ -59,7 +59,7 @@ std::wstring file_version(const wchar_t *file) {
            L"."+std::to_wstring(HIWORD(v->dwFileVersionLS));
 }
 
-bool report_from(DWORD pid,Command command,Report &reply,Details &details) {
+bool report_from(DWORD pid,Command command,Report &reply,Details &details,Schedule &automatic) {
     if (!pid) return false;
     Handle pipe;
     for (unsigned i=0;i<3 && !pipe;++i) {
@@ -75,11 +75,14 @@ bool report_from(DWORD pid,Command command,Report &reply,Details &details) {
     if (!pipe || !GetNamedPipeServerProcessId(pipe.value,&server) || server!=pid ||
         !SetNamedPipeHandleState(pipe.value,&mode,nullptr,nullptr)) return false;
     if (!exchange_bytes(pipe.value,command,true) || !exchange_bytes(pipe.value,reply,false)) return false;
-    if (command==Command::Details && !exchange_bytes(pipe.value,details,false)) return false;
+    bool extended=command==Command::Details || command==Command::Schedule;
+    if (extended && !exchange_bytes(pipe.value,details,false)) return false;
+    if (command==Command::Schedule && !exchange_bytes(pipe.value,automatic,false)) return false;
     BYTE ack=1;
     exchange_bytes(pipe.value,ack,true);
     return reply.format==1 && reply.state<=State::Retrying && reply.step<=Step::Reply &&
-           reply.solar<=Solar::Unsupported && (command!=Command::Details || valid_details(reply,details)) &&
+           reply.solar<=Solar::Unsupported && (!extended || valid_details(reply,details)) &&
+           (command!=Command::Schedule || valid_schedule(reply,automatic)) &&
            (!reply.confirmed || (reply.generation>0 && reply.generation<=9999 &&
              (reply.slot=='A' || reply.slot=='B') && reply.radio[1]=='.' && reply.radio[3]=='.' &&
              reply.radio[0]=='0' && reply.radio[2]=='3' && reply.radio[4]>='0' && reply.radio[4]<='9'));
@@ -171,7 +174,7 @@ DWORD stage(const std::wstring &path) {
 }
 
 DWORD configure(SC_HANDLE svc) {
-    wchar_t text[]=L"Reads solar settings from the paired K1 Max over Bluetooth and keeps them in memory.";
+    wchar_t text[]=L"Controls K1 Max RGB over Bluetooth using sunrise, sunset and the settings saved on the keyboard.";
     SERVICE_DESCRIPTIONW description{text};
     SC_ACTION actions[]={{SC_ACTION_RESTART,10000},{SC_ACTION_RESTART,60000},{SC_ACTION_NONE,0}};
     SERVICE_FAILURE_ACTIONSW recovery{86400,nullptr,nullptr,3,actions};
@@ -269,7 +272,7 @@ Snapshot inspect(Command command) {
         if (s.status==Status::Absent) s.error=0;
         return s;
     }
-    if (!managed(svc.h,s.automatic)) { s.status=Status::Conflict; return s; }
+    if (!managed(svc.h,s.auto_start)) { s.status=Status::Conflict; return s; }
     s.version=file_version(binary);
     SERVICE_STATUS_PROCESS current{};
     s.error=query(svc.h,current);
@@ -277,10 +280,12 @@ Snapshot inspect(Command command) {
     s.status=current.dwCurrentState==SERVICE_RUNNING ? Status::Running :
              current.dwCurrentState==SERVICE_STOPPED ? Status::Stopped : Status::Pending;
     if (s.status==Status::Running) {
-        // Keep the 0.0.1 service usable until the user chooses Update service.
+        // Keep older services usable until the user chooses Update service.
         if (command>=Command::Details && (s.version.empty() || s.version==L"0.0.1")) command=Command::Status;
-        s.live=report_from(current.dwProcessId,command,s.info,s.cache);
-        s.detailed=s.live && command==Command::Details;
+        if (command==Command::Details && s.version!=L"0.0.2") command=Command::Schedule;
+        s.live=report_from(current.dwProcessId,command,s.info,s.cache,s.automatic);
+        s.scheduling=s.live && command==Command::Schedule;
+        s.detailed=s.scheduling || (s.live && command==Command::Details);
         if (!s.detailed) s.forget_details();
     }
     return s;

@@ -16,6 +16,7 @@
 #include "bundle.h"
 #include "device.h"
 #include "service_control.h"
+#include "../service/solar_clock.h"
 #include "owner.h"
 #include "bluetooth.h"
 #include "k1core.h"
@@ -556,6 +557,7 @@ void paint_header(HDC dc) {
 }
 
 #include "service_card.inc"
+#include "schedule_ui.inc"
 
 void paint_card(HDC dc, int index, const Card &c) {
     const auto &p = colors();

@@ -15,6 +15,7 @@ enum class Fault { None, Model, Radio, Profile, Slot, Stale, Short, Retry, NoWri
 struct TestLink {
     Fault fault;
     int requests=0;
+    int rgb=0;
     unsigned slot=1;
     uint8_t ack[8]={0xd4,0x51,8,0,1,2,3,4};
     int info(unsigned id,uint8_t *out) {
@@ -57,6 +58,13 @@ struct TestLink {
         if (fault==Fault::Slot) ack[1]=0x20;
         return true;
     }
+    bool send_rgb(const uint8_t *data) {
+        assert(slot==3 && requests>=5 && !memcmp(data,"K1L",3) && data[3]<=1);
+        ++rgb;
+        memcpy(ack,data,8);
+        ack[2]='A';
+        return true;
+    }
     bool wait(unsigned ms) {
         assert(ms<=250);
         return fault!=Fault::Cancel && !(requests>1 && fault==Fault::StopRead);
@@ -71,8 +79,14 @@ Report pull(Session &s,Fault fault,uint64_t time,unsigned slot=3) {
     report.state=sync_keyboard(link,report,value,0x04030201);
     assert(link.requests<=9);
     if (slot==1 || fault==Fault::Model) assert(link.requests<=1);
-    s.publish_check(s.revision,report,value,time);
+    auto automatic=s.automatic;
+    if (report.state==State::Confirmed)
+        apply_schedule(link,report,value,automatic,1234,[] { return sun::ticks*13426473600ULL; });
+    if (report.state!=State::Confirmed || report.solar!=Solar::Ready) assert(!link.rgb);
+    else assert(link.rgb==1);
+    s.publish_check(s.revision,report,value,time,automatic);
     assert(valid_details(s.report,s.details));
+    assert(valid_schedule(s.report,s.automatic));
     return s.report;
 }
 
@@ -112,7 +126,7 @@ void check_sync() {
     assert(s.details.pulls==2 && s.details.pulled==50 && s.details.edited==40 && s.details.edit==Edit::Save);
     auto old=s;
     s.edited(Edit::Clear,60);
-    s.publish_check(old.revision,old.report,edge,61);
+    s.publish_check(old.revision,old.report,edge,61,old.automatic);
     assert(s.report.solar==Solar::Pending && solar_empty(&s.details.value) && s.details.pulled==50);
     assert(pull(s,Fault::Partial,62).solar==Solar::Pending);
     service_seed(&blank);

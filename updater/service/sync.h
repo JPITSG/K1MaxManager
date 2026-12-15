@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "protocol.h"
+#include "automation.h"
 
 namespace lighting {
 // The worker runs GATT outside the lock. A save notification can arrive
@@ -9,13 +9,17 @@ namespace lighting {
 struct Session {
     Report report{};
     Details details{};
+    Schedule automatic{};
     uint64_t revision=0;
+    unsigned failures=0;
 
     void edited(Edit action,uint64_t now) {
         ++revision;
         details.edit=action;
         details.edited=now;
         details.value={};
+        retarget(automatic,{},now);
+        failures=0;
         report.solar=Solar::Pending;
         report.state=State::Waiting;
         report.next=now;
@@ -23,10 +27,12 @@ struct Session {
         report.step=Step::None;
     }
 
-    void publish_check(uint64_t version,Report next,const solar_record &value,uint64_t now) {
+    void publish_check(uint64_t version,Report next,const solar_record &value,uint64_t now,
+                       const Schedule &result) {
         if (version!=revision) return;
         if (next.state==State::Confirmed) {
             next.confirmed=now;
+            automatic=result;
             details.value=next.solar==Solar::Ready ? value : solar_record{};
             if (next.solar!=Solar::Unsupported) {
                 details.pulled=now;
@@ -38,8 +44,29 @@ struct Session {
             next.slot=report.slot;
             memcpy(next.radio,report.radio,sizeof(next.radio));
             next.solar=report.solar;
+            if (next.solar==Solar::Ready) retarget(automatic,sun::calculate(details.value,now),now);
         }
+        bool retry=next.state!=State::Confirmed || automatic.delivery==Delivery::Unconfirmed;
+        if (!retry) failures=0;
+        // Waiting for Manager's device lease is not a failed radio exchange.
+        else if (next.state!=State::Busy && failures<3) ++failures;
+        auto reason=next.state==State::Confirmed && retry ? State::Retrying : next.state;
+        unsigned delay=retry_seconds(reason,failures);
+        // A scheduled switch may be sooner than the next transport retry.
+        // If a switch elapsed during a successful exchange, recheck now.
+        next.next=earlier(automatic.plan.next,delay ? now+delay*sun::ticks : 0);
         report=next;
+    }
+
+    // Recalculate from RAM only. Revalidate over Bluetooth before acting.
+    void recheck_clock(uint64_t now) {
+        if (report.solar!=Solar::Ready) return;
+        auto before=automatic.plan;
+        retarget(automatic,sun::calculate(details.value,now),now);
+        if (before.target!=automatic.plan.target || (before.next && before.next<=now))
+            report.next=now;
+        else if (report.next==before.next) report.next=automatic.plan.next;
+        else report.next=earlier(report.next,automatic.plan.next);
     }
 };
 } // namespace lighting

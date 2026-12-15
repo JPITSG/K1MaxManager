@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// In-memory settings only. No disk logs, firmware deployment or RGB commands.
+// Independent solar lighting with in-memory settings and UTC deadlines.
 #include "shared.h"
 #include "sync.h"
 
 namespace lighting {
-State bluetooth_check(Report &,solar_record &,HANDLE);
+State bluetooth_check(Report &,solar_record &,Schedule &,HANDLE);
 namespace {
 SERVICE_STATUS_HANDLE status_handle;
-Handle stopping, request;
+Handle stopping, request, time_changed;
 SRWLOCK guard=SRWLOCK_INIT;
 Session session;
 volatile LONG delay_ms;
@@ -18,7 +18,7 @@ void publish(DWORD state,DWORD error=0) {
     status.dwCurrentState=state;
     status.dwWin32ExitCode=error;
     if (state==SERVICE_RUNNING)
-        status.dwControlsAccepted=SERVICE_ACCEPT_STOP|SERVICE_ACCEPT_SHUTDOWN|SERVICE_ACCEPT_POWEREVENT;
+        status.dwControlsAccepted=SERVICE_ACCEPT_STOP|SERVICE_ACCEPT_SHUTDOWN|SERVICE_ACCEPT_POWEREVENT|SERVICE_ACCEPT_TIMECHANGE;
     if (state==SERVICE_START_PENDING || state==SERVICE_STOP_PENDING) {
         status.dwWaitHint=12000;
         status.dwCheckPoint=1;
@@ -38,6 +38,9 @@ DWORD WINAPI control(DWORD code,DWORD event,void *,void *) {
             publish(SERVICE_STOP_PENDING);
             SetEvent(stopping.value);
             return NO_ERROR;
+        case SERVICE_CONTROL_TIMECHANGE:
+            SetEvent(time_changed.value);
+            return NO_ERROR;
         case SERVICE_CONTROL_POWEREVENT:
             if (event==PBT_APMRESUMEAUTOMATIC) schedule(5000);
             return NO_ERROR;
@@ -47,47 +50,58 @@ DWORD WINAPI control(DWORD code,DWORD event,void *,void *) {
     }
 }
 
+// A UTC day rollover refreshes the forecast without any Bluetooth traffic.
+// The next real switch, an explicit request or a retry is a device deadline.
+DWORD next_wait(uint64_t now) {
+    auto due=session.report.next;
+    if (session.report.solar==Solar::Ready) due=earlier(due,midnight(now));
+    return wait_ms(now,due);
+}
+
 DWORD WINAPI worker(void *) {
     auto &report=session.report;
-    HANDLE events[]={stopping.value,request.value};
-    unsigned failures=0;
+    HANDLE events[]={stopping.value,request.value,time_changed.value};
     DWORD timeout=0;
     for (;;) {
-        DWORD signal=WaitForMultipleObjects(2,events,FALSE,timeout);
+        DWORD signal=WaitForMultipleObjects(3,events,FALSE,timeout);
         if (signal==WAIT_OBJECT_0 || signal==WAIT_FAILED) return 0;
+        AcquireSRWLockExclusive(&guard);
+        uint64_t now=utc_now();
         if (signal==WAIT_OBJECT_0+1) {
-            timeout=(DWORD)InterlockedCompareExchange(&delay_ms,0,0);
-            AcquireSRWLockExclusive(&guard);
-            report.next=utc_now()+timeout*10000ULL;
+            auto delay=(DWORD)InterlockedCompareExchange(&delay_ms,0,0);
+            report.next=earlier(session.automatic.plan.next,now+delay*10000ULL);
             report.state=State::Waiting;
+        } else if (signal==WAIT_OBJECT_0+2 || (report.next && now<report.next) || !report.next) {
+            session.recheck_clock(now);
+            if (signal==WAIT_OBJECT_0+2 && report.state!=State::Confirmed && report.next>now+300*sun::ticks)
+                report.next=now;
+        }
+        if (report.checks && (!report.next || now<report.next)) {
+            timeout=next_wait(now);
             ReleaseSRWLockExclusive(&guard);
             continue;
         }
-        AcquireSRWLockExclusive(&guard);
-        report.attempted=utc_now();
+        report.attempted=now;
         report.next=0;
         report.state=State::Checking;
         report.error=0;
         report.step=Step::None;
-        ++report.checks;
+        if (report.checks!=UINT32_MAX) ++report.checks;
         Report local=report;
+        Schedule automatic=session.automatic;
         uint64_t revision=session.revision;
         ReleaseSRWLockExclusive(&guard);
         solar_record value{};
         try {
-            local.state=bluetooth_check(local,value,stopping.value);
+            local.state=bluetooth_check(local,value,automatic,stopping.value);
         } catch (...) {
             local.state=State::Transport;
             local.error=ERROR_UNHANDLED_EXCEPTION;
         }
-        if (local.state==State::Confirmed) {
-            failures=0;
-        } else if (failures<3) ++failures;
-        unsigned backoff=retry_seconds(local.state,failures);
-        timeout=backoff ? backoff*1000 : INFINITE;
-        local.next=backoff ? utc_now()+timeout*10000ULL : 0;
         AcquireSRWLockExclusive(&guard);
-        session.publish_check(revision,local,value,utc_now());
+        now=utc_now();
+        session.publish_check(revision,local,value,now,automatic);
+        timeout=next_wait(now);
         ReleaseSRWLockExclusive(&guard);
         SecureZeroMemory(&value,sizeof(value));
     }
@@ -120,15 +134,18 @@ void serve(HANDLE pipe) {
         }
         Command command{};
         if (exchange_bytes(pipe,command,false,stopping.value) &&
-            command>=Command::Status && command<=Command::Cleared) {
+            command>=Command::Status && command<=Command::Schedule) {
             Details details{};
+            Schedule automatic{};
+            bool extended=command==Command::Details || command==Command::Schedule;
             AcquireSRWLockExclusive(&guard);
             if (command==Command::Saved || command==Command::Cleared) {
                 session.edited(command==Command::Saved ? Edit::Save : Edit::Clear,utc_now());
                 schedule(0); // Also queue a new pull if the previous check is still completing.
             }
             Report copy=session.report;
-            if (command==Command::Details) details=session.details;
+            if (extended) details=session.details;
+            if (command==Command::Schedule) automatic=session.automatic;
             ReleaseSRWLockExclusive(&guard);
             if ((command==Command::Probe || command==Command::Delayed) && copy.state!=State::Checking) {
                 const LONG delay=command==Command::Delayed ? 15000 : 0;
@@ -137,7 +154,8 @@ void serve(HANDLE pipe) {
                 copy.state=State::Waiting;
             }
             if (exchange_bytes(pipe,copy,true,stopping.value) &&
-                (command!=Command::Details || exchange_bytes(pipe,details,true,stopping.value))) {
+                (!extended || exchange_bytes(pipe,details,true,stopping.value)) &&
+                (command!=Command::Schedule || exchange_bytes(pipe,automatic,true,stopping.value))) {
                 // Client closes after reading the response. Bound this wait.
                 BYTE ack{};
                 exchange_bytes(pipe,ack,false,stopping.value);
@@ -155,7 +173,8 @@ void WINAPI run(DWORD,LPWSTR *) {
     publish(SERVICE_START_PENDING);
     stopping.reset(CreateEventW(nullptr,TRUE,FALSE,nullptr));
     request.reset(CreateEventW(nullptr,FALSE,FALSE,nullptr));
-    if (!stopping || !request) { publish(SERVICE_STOPPED,ERROR_NOT_ENOUGH_MEMORY); return; }
+    time_changed.reset(CreateEventW(nullptr,FALSE,FALSE,nullptr));
+    if (!stopping || !request || !time_changed) { publish(SERVICE_STOPPED,ERROR_NOT_ENOUGH_MEMORY); return; }
     session.report.started=utc_now();
     Handle pipe(create_channel());
     if (!pipe) { publish(SERVICE_STOPPED,GetLastError()); return; }

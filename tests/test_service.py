@@ -14,6 +14,16 @@ import deploy_manager
 
 
 class LightingTests(unittest.TestCase):
+    def test_solar_schedule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            flags=['-O1','-g','-Wall','-Wextra','-Werror']
+            if os.environ.get('SANITIZE')=='1':
+                flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
+            binary=Path(tmp)/'schedule'
+            subprocess.run([os.environ.get('CXX','c++'),'-std=c++17',*flags,'-I',ROOT/'updater/service',
+                            ROOT/'tests/lighting_schedule.cpp','-o',binary],check=True)
+            subprocess.run([binary],check=True)
+
     def test_device_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp)

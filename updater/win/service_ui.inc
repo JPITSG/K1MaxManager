@@ -115,14 +115,14 @@ void perform(Action action) {
         bool remove=action==Action::Remove;
         auto heading=std::wstring(lighting::label(action))+L"?";
         auto body=remove ? L"Stop the service, remove its Windows registration and delete K1MaxLighting.exe. Manager and keyboard settings will stay in place." :
-                  action==Action::Install ? L"Install the bundled service in C:\\Program Files\\K1MaxManager. It starts automatically with Windows and checks Bluetooth even when Manager is closed." :
-                  action==Action::Update ? L"Restart the service with the bundled version. It will read solar settings from your keyboard and keep them in memory only." :
-                  action==Action::Stop ? L"Stop independent Bluetooth checks until the service is started again or Windows restarts." :
-                  L"Start a new service session and check the paired keyboard. Session statistics will reset.";
+                  action==Action::Install ? L"Install the bundled service in C:\\Program Files\\K1MaxManager. It starts with Windows and applies the RGB schedule whenever the keyboard has valid solar settings." :
+                  action==Action::Update ? L"Enable automatic RGB with the bundled service. It will read your keyboard settings and immediately apply the current on or off state." :
+                  action==Action::Stop ? L"Pause automatic RGB until the service starts again or Windows restarts. The current RGB state will stay unchanged." :
+                  L"Start a new service session and apply the saved solar schedule if available. Session statistics will reset.";
         app.stage_dialog=true;
         bool accepted=dialogs::show({L"K1 Max Lighting Service",{
             {Icon::Bulb,colors().accent,heading,body},
-            {Icon::Info,colors().muted,L"Administrator approval",L"Windows will ask for permission. This operation does not flash either chip or change RGB."}
+            {Icon::Info,colors().muted,L"Administrator approval",L"Windows will ask for permission. Both firmware images and your saved settings stay unchanged."}
         },lighting::label(action)});
         app.stage_dialog=false;
         if (!accepted) return;

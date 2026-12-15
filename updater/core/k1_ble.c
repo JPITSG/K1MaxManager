@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "k1_ble.h"
+#include "rgb_wire.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -139,30 +140,16 @@ k1_ble_result k1_ble_test(const k1_ble_io *io, const uint8_t nonce[K1_BLE_NONCE]
     return result;
 }
 
-// An ATT write or an echo from the radio is insufficient. Only a keyboard
-// result with the exact target and fresh request ID can confirm this press.
 const char *k1_ble_set_rgb(const k1_ble_io *io, const char *version, bool on, const uint8_t nonce[4]) {
     if (strcmp(version, "0.2.9") && strcmp(version, "0.3.0") && strcmp(version, "0.3.1") && strcmp(version, "0.3.2")) return "Update both chips over USB for Bluetooth RGB.";
-    uint8_t initial[K1_BLE_SIZE], value[K1_BLE_SIZE];
-    uint8_t command[K1_RGB_SIZE] = {'K', '1', 'L', (uint8_t)on};
-    if (io->read(io->ctx, initial) != K1_RGB_SIZE) return "Cannot read the RGB channel. Reconnect and retry.";
-    memcpy(command + 4, nonce, 4);
-    if (!memcmp(initial + 4, command + 4, 4)) command[4] ^= 1;
-    io->log(io->ctx, K1_LOG_INFO, on ? "BLE: requesting RGB on." : "BLE: requesting RGB off.");
-    for (unsigned attempt = 0; attempt < 4; ++attempt) {
-        if (!io->write(io->ctx, command, sizeof(command))) return "Bluetooth RGB write failed.";
-        // The radio defers to active keyboard traffic. Allow an MCU wake,
-        // then retry the same idempotent request on an idle interval.
-        for (unsigned poll = 0; poll < 4; ++poll) {
-            io->sleep_ms(io->ctx, 50 + poll * 60);
-            if (io->read(io->ctx, value) != K1_RGB_SIZE) return "RGB reply unavailable. Check the Bluetooth connection.";
-            if (!memcmp(value, initial, K1_RGB_SIZE)) continue;
-            if (memcmp(value, "K1", 2) || memcmp(value+3, command+3, 5))
-                return "Another RGB request was received. Try again.";
-            if (value[2] == 'A') return NULL;
-            if (value[2] == 'N') return "Keyboard declined RGB. Check battery and sleep state.";
-            if (value[2] != 'P') return "Invalid RGB reply. Check both firmware versions.";
-        }
+    switch (k1_rgb_exchange(io,on,nonce)) {
+        case K1_RGB_READ: return "Cannot read the RGB channel. Reconnect and retry.";
+        case K1_RGB_WRITE: return "Bluetooth RGB write failed.";
+        case K1_RGB_REPLY: return "RGB reply unavailable. Check the Bluetooth connection.";
+        case K1_RGB_CONFLICT: return "Another RGB request was received. Try again.";
+        case K1_RGB_APPLIED: return NULL;
+        case K1_RGB_DECLINED: return "Keyboard declined RGB. Check battery and sleep state.";
+        case K1_RGB_INVALID: return "Invalid RGB reply. Check both firmware versions.";
+        default: return "No keyboard reply. Wake the keyboard and retry.";
     }
-    return "No keyboard reply. Wake the keyboard and retry.";
 }

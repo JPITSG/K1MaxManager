@@ -2,7 +2,7 @@
 // Native device interfaces let LocalService test a paired keyboard without
 // a desktop, UI consent flow, manager process, or user profile.
 #include "shared.h"
-#include "probe.h"
+#include "automation.h"
 #include <setupapi.h>
 #include <bluetoothleapis.h>
 #include <bcrypt.h>
@@ -159,12 +159,15 @@ struct Link {
         return true;
     }
     int read(uint8_t *out) { return value(control_handle.value,mailbox,out,true); }
-    bool send(const uint8_t *data) {
+    bool send(const uint8_t *data) { return write(data,20); }
+    bool send_rgb(const uint8_t *data) { return write(data,K1_RGB_SIZE); }
+    bool write(const uint8_t *data,unsigned length) {
+        if (length!=K1_RGB_SIZE && length!=20) return false;
         if (!ready()) return false;
         alignas(BTH_LE_GATT_CHARACTERISTIC_VALUE) BYTE buf[sizeof(BTH_LE_GATT_CHARACTERISTIC_VALUE)+20]{};
         auto v=reinterpret_cast<BTH_LE_GATT_CHARACTERISTIC_VALUE *>(buf);
-        v->DataSize=20;
-        memcpy(v->Data,data,20);
+        v->DataSize=length;
+        memcpy(v->Data,data,length);
         HRESULT hr=BluetoothGATTSetCharacteristicValue(control_handle.value,&mailbox,v,0,
                     BLUETOOTH_GATT_FLAG_CONNECTION_ENCRYPTED|BLUETOOTH_GATT_FLAG_WRITE_WITHOUT_RESPONSE);
         if (FAILED(hr)) result.error=(DWORD)hr;
@@ -174,7 +177,7 @@ struct Link {
 };
 } // namespace
 
-State bluetooth_check(Report &report,solar_record &value,HANDLE stop) {
+State bluetooth_check(Report &report,solar_record &value,Schedule &schedule,HANDLE stop) {
     DeviceLock lease;
     if (!lease.acquire(0)) return State::Busy;
     report.step=Step::Enumerate;
@@ -199,12 +202,13 @@ State bluetooth_check(Report &report,solar_record &value,HANDLE stop) {
     }
     if (!unique) return State::Offline;
     if (unique->info.empty()) { report.step=Step::Info; return State::Unsupported; }
-    uint32_t nonce=0;
-    if (BCryptGenRandom(nullptr,(BYTE *)&nonce,sizeof(nonce),BCRYPT_USE_SYSTEM_PREFERRED_RNG)!=0)
+    uint32_t nonce[2]{};
+    if (BCryptGenRandom(nullptr,(BYTE *)nonce,sizeof(nonce),BCRYPT_USE_SYSTEM_PREFERRED_RNG)!=0)
         return State::Transport;
     Link io{*unique,stop,report};
-    State state=sync_keyboard(io,report,value,nonce);
+    State state=sync_keyboard(io,report,value,nonce[0]);
     if (report.error==ERROR_ACCESS_DENIED || report.error==(DWORD)E_ACCESSDENIED) return State::Denied;
+    if (state==State::Confirmed) apply_schedule(io,report,value,schedule,nonce[1],utc_now);
     return state;
 }
 } // namespace lighting

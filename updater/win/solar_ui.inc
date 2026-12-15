@@ -3,7 +3,7 @@
 // The BLE worker returns status separately so coordinates never reach logs.
 namespace solar_ui {
 constexpr UINT finished=WM_APP+28;
-constexpr int width=598, height=426, field=510, message=515, sync_label=516;
+constexpr int width=598, height=550, field=510, message=515, sync_label=516;
 struct Editor {
     HWND window=nullptr;
     HBRUSH input=nullptr;
@@ -12,6 +12,28 @@ struct Editor {
     Tone tone=Tone::Quiet;
     Tone sync_tone=Tone::Quiet;
 };
+
+constexpr int morning=540, evening=541, off_time=542, on_time=543;
+
+bool inputs(const Editor &e,solar_record &value) {
+    std::string fields[3];
+    for (int i=0;i<3;++i) {
+        wchar_t text[96]{};
+        GetDlgItemTextW(e.window,field+i,text,96);
+        fields[i]=narrow_utf8(text);
+    }
+    return k1_solar_parse(fields[0].c_str(),fields[1].c_str(),fields[2].c_str(),&value);
+}
+
+void preview_times(const Editor &e) {
+    solar_record value{};
+    auto times=e.known && !e.invalid && inputs(e,value) ?
+               service_ui::today(value,lighting::utc_now()) : service_ui::Daylight{};
+    service_ui::panel::set(e.window,morning,L"Sunrise    "+times.sunrise);
+    service_ui::panel::set(e.window,evening,L"Sunset    "+times.sunset);
+    service_ui::panel::set(e.window,off_time,L"RGB off    "+times.off);
+    service_ui::panel::set(e.window,on_time,L"RGB on    "+times.on);
+}
 
 void sync_status(Editor &e) {
     const auto &s=app.service;
@@ -68,6 +90,7 @@ void complete(Editor &e,const BluetoothResult &result) {
     }
     controls(e);
     sync_status(e);
+    preview_times(e);
     status(e,!result.ble_ok || e.invalid ? Tone::Error : solar_empty(&e.saved) ? Tone::Info : Tone::Success,
            widen(result.message));
 }
@@ -77,13 +100,7 @@ void submit(Editor &e,solar_action action) {
     k1_solar_job job{action,e.saved,{},e.invalid};
     if (action==SOLAR_WRITE) {
         if (e.invalid) return;
-        std::string inputs[3];
-        for (int i=0;i<3;++i) {
-            wchar_t text[96]{};
-            GetDlgItemTextW(e.window,field+i,text,96);
-            inputs[i]=narrow_utf8(text);
-        }
-        if (!k1_solar_parse(inputs[0].c_str(),inputs[1].c_str(),inputs[2].c_str(),&job.value)) {
+        if (!inputs(e,job.value)) {
             status(e,Tone::Error,L"Use valid coordinates with up to two decimals and a whole number of seconds in the range shown.");
             return;
         }
@@ -101,6 +118,9 @@ void submit(Editor &e,solar_action action) {
             s.cache.pulled=s.cache.edited=lighting::utc_now();
             ++s.cache.pulls;
             s.info.solar=action==SOLAR_ERASE ? lighting::Solar::Empty : lighting::Solar::Ready;
+#ifdef K1_PREVIEW
+            if (s.scheduling) service_ui::simulate_schedule(s);
+#endif
         }
         simulated.solar=job;
         simulated.message=action==SOLAR_ERASE ? "Preview cleared." : action==SOLAR_WRITE ?
@@ -145,12 +165,17 @@ void init(HWND hwnd,Editor &e) {
         SendMessageW(entry,EM_SETLIMITTEXT,80,0);
         label(530+i,x,171,174,22,app.small,limits[i]);
     }
-    label(537,26,204,546,47,app.body,L"Positive offsets turn RGB on later after sunset and off earlier before sunrise. Negative offsets do the reverse.");
-    label(538,26,257,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. The service keeps a copy in memory. RGB scheduling is not active yet.");
-    label(message,55,308,516,46,app.body,L"");
+    label(539,26,207,546,21,app.small,L"Today   ·   Preview in this PC’s local time");
+    label(morning,69,247,209,22,app.small,L"");
+    label(evening,349,247,209,22,app.small,L"");
+    label(off_time,69,270,209,26,app.mid,L"");
+    label(on_time,349,270,209,26,app.mid,L"");
+    label(537,26,328,546,47,app.body,L"Positive offsets turn RGB on later after sunset and off earlier before sunrise. Negative offsets do the reverse.");
+    label(538,26,381,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. Service 0.0.3 applies the schedule after saving. Clear to stop automatic switching.");
+    label(message,55,432,516,46,app.body,L"");
     auto button=[&](int id,const wchar_t *text,int x,int w) {
         HWND b=make_button(hwnd,id,text);
-        MoveWindow(b,S(x),S(365),S(w),S(40),TRUE);
+        MoveWindow(b,S(x),S(489),S(w),S(40),TRUE);
         SendMessageW(b,WM_SETFONT,(WPARAM)app.button,TRUE);
     };
     button(ID_SOLAR_READ,L"Read",26,96);
@@ -184,6 +209,7 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     switch (msg) {
         case service_ui::updated:
             sync_status(*e);
+            preview_times(*e);
             return TRUE;
         case finished:
             complete(*e,*reinterpret_cast<BluetoothResult *>(lp));
@@ -191,6 +217,7 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_COMMAND: {
             int id=LOWORD(wp);
             if (id>=field && id<field+3 && HIWORD(wp)==EN_CHANGE && !e->filling && e->known && !e->waiting) {
+                preview_times(*e);
                 status(*e,Tone::Quiet,L"Unsaved edits. Save to keyboard to keep these values.");
                 return TRUE;
             }
@@ -219,10 +246,11 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_CTLCOLORSTATIC: {
             int id=GetDlgCtrlID((HWND)lp);
             bool edit=id>=field && id<field+3;
-            SetBkColor((HDC)wp,edit ? p.inset : p.card);
+            bool inset=edit || (id>=morning && id<=on_time);
+            SetBkColor((HDC)wp,inset ? p.inset : p.card);
             SetTextColor((HDC)wp,id==message ? p.ink(e->tone) : id==sync_label ? p.ink(e->sync_tone) :
-                         (id==521 || id>=530) ? p.muted : p.text);
-            return (INT_PTR)(edit ? e->input : app.card_brush);
+                         id==off_time || id==on_time ? p.text : (id==521 || id>=530) ? p.muted : p.text);
+            return (INT_PTR)(inset ? e->input : app.card_brush);
         }
         case WM_ERASEBKGND: return TRUE;
         case WM_PAINT: {
@@ -240,7 +268,11 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
                     int x=26+i*187;
                     round_rect(g,area(x,124,x+172,165),S(8),p.inset,p.border);
                 }
-                icon(g,e->tone==Tone::Success ? Icon::Check : Icon::Info,S(26),S(308),S(18),p.ink(e->tone));
+                round_rect(g,area(26,236,292,307),S(10),p.inset);
+                round_rect(g,area(306,236,572,307),S(10),p.inset);
+                icon(g,Icon::Sun,S(38),S(249),S(21),p.accent);
+                icon(g,Icon::Moon,S(318),S(249),S(21),p.violet);
+                icon(g,e->tone==Tone::Success ? Icon::Check : Icon::Info,S(26),S(432),S(18),p.ink(e->tone));
             }
             EndPaint(hwnd,&ps);
             return TRUE;
