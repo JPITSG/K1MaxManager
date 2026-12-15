@@ -15,6 +15,21 @@
 
 static k1_pairing_t pairing;
 static bool first_disconnect = true;
+static bool resume_radio, resume_configured;
+static uint32_t resume_time;
+
+// Local maintenance ends with a radio-only reset. Reconnect once after
+// configuration even when the ordinary first-disconnect window has passed.
+void k1_radio_update_ended(void) {
+    resume_radio = true;
+    resume_configured = false;
+    resume_time = timer_read32();
+}
+
+void wireless_enter_connected_kb(uint8_t host) {
+    (void)host;
+    resume_radio = false;
+}
 
 _Static_assert(K1_RADIO_IDLE_WIRE_VALUE <= UINT16_MAX, "Radio timeout units must fit the 16-bit field");
 _Static_assert(K1_CONNECTION_SECONDS % K1_RADIO_IDLE_UNIT_SECONDS == 0, "Radio timeout must use whole units");
@@ -53,7 +68,15 @@ void lkbt51_param_init(void) {
     lkbt51_set_param(&param);
 }
 
+static void resume_after_update(void) {
+    resume_radio = false;
+    if (get_transport() != TRANSPORT_BLUETOOTH) return;
+    if (!resume_configured) lkbt51_param_init();
+    wireless_connect_ex(0, 0);
+}
+
 void wireless_enter_reset_kb(uint8_t reason) {
+    if (resume_radio) resume_configured = true;
     (void)reason;
     lkbt51_param_init();
 }
@@ -61,6 +84,7 @@ void wireless_enter_reset_kb(uint8_t reason) {
 void wireless_enter_disconnected_kb(uint8_t host, uint8_t reason) {
     (void)host;
     (void)reason;
+    if (resume_radio) { resume_after_update(); return; }
     if (first_disconnect) {
         first_disconnect = false;
         /* Some modules announce disconnect instead of reset at boot. A later
@@ -77,6 +101,7 @@ void wireless_enter_disconnected_kb(uint8_t host, uint8_t reason) {
 }
 
 void keychron_wireless_common_task(void) {
+    if (resume_radio && timer_elapsed32(resume_time) >= 800) resume_after_update();
     uint8_t host = k1_pairing_poll(&pairing, timer_read32(), get_transport());
     if (host) {
         keychron_log("wireless:pairing");

@@ -233,3 +233,10 @@ int main(int argc,char **argv) {
     assert(!run() && erases==2 && retires==1 && device.alternate && resets==3);
     puts("OTA: enrollment, signed pages, loss, pause, power, interrupted commit, rollback, B-to-A update and reconnect PASS");
 }
+
+bool rf_power_ok(void) { return stage_power_ok(); }
+bool rf_program(unsigned offset,const uint8_t *data,unsigned length) {
+    (void)offset; (void)data; (void)length;
+    assert(false);
+    return false;
+}

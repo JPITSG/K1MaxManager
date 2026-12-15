@@ -142,6 +142,9 @@ class TC32:
                 d = (op >> 8) & 7
                 self.compare(self.r[d], op & 255)
                 self.r[d] = (self.r[d] - (op & 255)) & 0xFFFFFFFF
+            elif op & 0xFF00 == 0x0400:  # high-register add
+                d |= (op >> 4) & 8
+                self.r[d] = (self.r[d]+self.r[(op >> 3) & 15]) & 0xffffffff
             elif op & 0xFF00 == 0x0600:  # high-register move (including NOP)
                 d |= (op >> 4) & 8
                 value = self.r[(op >> 3) & 15]
@@ -149,6 +152,8 @@ class TC32:
                 else: self.r[d] = value
             elif op & 0xFF87 == 0x0700:  # branch/exchange register
                 next_pc = self.r[(op >> 3) & 15] & ~1
+            elif op & 0xF800 == 0x2800:  # halfword load
+                self.r[d] = self.read(self.r[s]+((op >> 6) & 31)*2,2)
             elif op & 0xF800 == 0x4800:  # load byte, immediate offset
                 self.r[d] = self.read(self.r[s] + ((op >> 6) & 31), 1)
             elif op & 0xF800 == 0x5800:  # load word, immediate offset
@@ -169,6 +174,9 @@ class TC32:
             elif op & 0xF800 == 0xF800:  # logical shift right, immediate
                 self.r[d] = self.r[s] >> (((op >> 6) & 31) or 32)
                 self.zero = self.r[d] == 0
+            elif op & 0xFFC0 == 0x0040:  # XOR
+                self.r[d] ^= self.r[s]
+                self.zero = self.r[d] == 0
             elif op & 0xFFC0 == 0x0300:
                 self.r[d] |= self.r[s]
                 self.zero = self.r[d] == 0
@@ -186,12 +194,14 @@ class TC32:
             elif op & 0xFE00 == 0xEC00:
                 self.r[d] = (self.r[s] + ((op >> 6) & 7)) & 0xFFFFFFFF
                 self.zero = self.r[d] == 0
-            elif op & 0xFF00 in (0xC000, 0xC100, 0xC200, 0xC400, 0xC500, 0xC800, 0xC900, 0xCA00, 0xCC00):
+            elif op & 0xFF00 in (0xC000, 0xC100, 0xC200, 0xC400, 0xC500, 0xC800, 0xC900, 0xCA00, 0xCC00, 0xCB00, 0xCD00):
                 taken = {0xC000: self.zero, 0xC100: not self.zero, 0xC200: self.carry,
                          0xC400: self.negative, 0xC500: not self.negative,
                          0xC800: self.carry and not self.zero, 0xC900: not self.carry or self.zero,
                          0xCA00: self.negative == self.overflow,
-                         0xCC00: not self.zero and self.negative == self.overflow}[op & 0xFF00]
+                         0xCB00: self.negative != self.overflow,
+                         0xCC00: not self.zero and self.negative == self.overflow,
+                         0xCD00: self.zero or self.negative != self.overflow}[op & 0xFF00]
                 offset = (op & 255) - (256 if op & 128 else 0)
                 if taken: next_pc = pc+4+offset*2
             elif op & 0xF800 == 0x9000:  # two-halfword branch with link

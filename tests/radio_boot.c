@@ -140,6 +140,18 @@ int main(int argc, char **argv) {
         assert(connects(30)+connects(0)==2);
         radio_status(1,0x22); radio_status(1,0x20);
         assert(wireless_get_state()==WT_CONNECTED && connects(30)+connects(0)==2);
+        // The post-install reset occurs long after the boot-only path.
+        extern void k1_radio_update_ended(void);
+        wait_ms(60000);
+        lkbt51_init(false);
+        k1_radio_update_ended();
+        radio_status(0x1D,0x23);
+        wait_ms(11); wireless_task();
+        wait_ms(310); wireless_task();
+        assert(connects(0)==2 && wireless_get_state()==WT_RECONNECTING);
+        radio_status(1,0x20);
+        wait_ms(1200); wireless_task();
+        assert(connects(0)==2 && wireless_get_state()==WT_CONNECTED);
     } else if(mode==TRANSPORT_P2P4) {
         expect(configured,ARRAY_SIZE(configured)-1);
         assert(connects(P24G_INDEX)==1 && connects(0)==0); // The receiver request stands alone.

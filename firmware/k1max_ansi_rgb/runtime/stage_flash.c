@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // STM32F401 sector 5 only. Does not change option bytes or QMK settings.
 #include "quantum.h"
-#include "ota.h"
+#include "radio_install.h"
 #include "../boot/marker.h"
 #include "battery.h"
 #include "lpm.h"
@@ -78,8 +78,7 @@ static bool program_group(volatile uint8_t *dest, const uint8_t *src, unsigned n
     return ok;
 }
 
-bool stage_program(uint32_t offset, const uint8_t *data, uint32_t length) {
-    if (!stage_storage() || offset >= STAGE_SLOT || length > STAGE_SLOT-offset || !stage_power_ok()) return false;
+static bool program_bytes(uint32_t offset, const uint8_t *data, uint32_t length) {
     while (length) {
         unsigned n = length < 8 ? length : 8;
         uint32_t irq = __get_PRIMASK();
@@ -92,6 +91,11 @@ bool stage_program(uint32_t offset, const uint8_t *data, uint32_t length) {
         data += n;
     }
     return true;
+}
+
+bool stage_program(uint32_t offset, const uint8_t *data, uint32_t length) {
+    if (!stage_storage() || offset >= STAGE_SLOT || length > STAGE_SLOT-offset || !stage_power_ok()) return false;
+    return program_bytes(offset,data,length);
 }
 
 bool ota_erase(void) {
@@ -140,4 +144,19 @@ void ota_restart_task(void) {
     // Give the radio time to publish its ACK. A lost ACK is resolved by
     // rediscovering the keyboard and querying the confirmed slot.
     if (restarting && timer_elapsed32(restart_at) >= 500) NVIC_SystemReset();
+}
+
+// Radio staging is exclusively in the unused end of sector 5, beyond the
+// last byte of the executing B link. No erase is allowed from B.
+bool rf_power_ok(void) {
+    return usb_power_connected() || (!battery_is_empty() && !battery_is_critical_low() &&
+                                     battery_voltage_recent() && battery_get_percentage() >= 60);
+}
+
+extern const uint8_t __flash2_free__[];
+bool rf_program(unsigned offset,const uint8_t *data,unsigned length) {
+    if (!secondary() || offset>=RF_FLASH || length>RF_FLASH-offset || !rf_power_ok() ||
+        (SCB->VTOR!=K1_FACTORY && SCB->VTOR!=K1_ALTERNATE) ||
+        (uintptr_t)__flash2_free__ > STAGE_BASE+RF_TAIL) return false;
+    return program_bytes(RF_TAIL+offset,data,length);
 }

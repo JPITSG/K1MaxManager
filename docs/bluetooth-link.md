@@ -11,11 +11,15 @@
 | 5 | Update the keyboard wirelessly | Install a verified staged image, reboot, reconnect and verify the running version. |
 | 6 | Update the radio from the keyboard | The STM32 installs a staged radio image over SPI while Bluetooth is down, then verifies activation and reconnection. |
 
-Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on a physical K1 Max with keyboard 0.0.1 and radio 0.2.8. The user confirmed Phase 2 on the 0.0.2 / 0.2.9 pair and the final [Phase 3](wireless-staging.md) verification on 0.0.3 / 0.3.0. The user reported success with Phase 4 on 0.0.4 / 0.3.0. Phase 5 is ready for physical testing. Phase 6 is planned.
+Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on a physical K1 Max with keyboard 0.0.1 and radio 0.2.8. The user confirmed Phase 2 on the 0.0.2 / 0.2.9 pair and the final [Phase 3](wireless-staging.md) verification on 0.0.3 / 0.3.0. The user reported success with Phase 4 on 0.0.4 / 0.3.0. The user confirmed Phase 5 upgraded the keyboard to 0.0.6 over Bluetooth. Phase 6 is ready for its first physical test.
+
+## Phase 6 on a keyboard
+
+Follow the [wireless radio test](wireless-radio.md#first-physical-test). With the previous enrollment in place, use **Keyboard via BT** to install 0.0.7. Then **Stage test** checks radio delivery and **Radio via BT** installs 0.3.1. The transfer and activation logic run on the STM32 while Bluetooth is offline.
 
 ## Phase 5 on a keyboard
 
-Follow the [wireless keyboard steps](wireless-keyboard.md#first-update) to enroll this Windows account using **Set up via USB** (0.0.5, Slot A), then choose **Update via BT** (0.0.6, Slot B). Keep radio 0.3.0 installed.
+The [original Phase 5 steps](wireless-keyboard.md#first-update) used **Set up via USB** (0.0.5, Slot A) followed by **Update via BT** (0.0.6, Slot B) with radio 0.3.0.
 
 ## Phase 4 on a keyboard
 
@@ -23,7 +27,7 @@ The [recovery loader test](recovery-loader.md#first-physical-test) checked Slot 
 
 ## Phase 3 on a keyboard
 
-The [wireless staging test](wireless-staging.md#first-physical-test) first shipped with keyboard **0.0.3** and radio **0.3.0**. Staging uses a complete signed radio image and a separate reserved sector. The radio still requires USB for installation.
+The [wireless staging test](wireless-staging.md#first-physical-test) first shipped with keyboard **0.0.3** and radio **0.3.0**. Staging uses a complete signed radio image and a separate reserved sector. That diagnostic has no install command.
 
 ## Phase 2 on a keyboard
 
@@ -57,7 +61,7 @@ The Bluetooth reply comes from the radio's GATT storage. It does not show that t
 
 ## Phase 1 protocol and limits
 
-The Windows app starts a test only on request. It selects a single paired, connected **Keychron K1 Max**, discovers services and characteristics without the Windows cache, and reads Device Information. The model must match, the USB-IF PnP ID must be `3434:0A10` and the radio revision must be 0.2.2, 0.2.7, 0.2.8, 0.2.9 or 0.3.0 for the link test. These are compatibility checks, not cryptographic device authentication.
+The Windows app starts a test only on request. It selects a single paired, connected **Keychron K1 Max**, discovers services and characteristics without the Windows cache, and reads Device Information. The model must match, the USB-IF PnP ID must be `3434:0A10` and the radio revision must be 0.2.2, 0.2.7, 0.2.8, 0.2.9, 0.3.0 or 0.3.1 for the link test. These are compatibility checks, not cryptographic device authentication.
 
 The vendor service UUID is `00010203-0405-0607-0809-0a0b0c0d1912`. The link test uses only `00010203-0405-0607-0809-0a0b0c0d2b15` within it. These are full 128-bit UUIDs. The app requires read, write without response and notify properties and requests encryption before accessing the 20-byte value. The [Windows GATT client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) starts the device open on the UI thread for consent. The worker bounds each asynchronous wait to ten seconds.
 

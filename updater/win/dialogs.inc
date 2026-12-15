@@ -133,9 +133,9 @@ void help() {
          L"2. Set the mode switch to BT and leave USB connected.\n"
          L"3. Select Flash radio. Do not type, switch modes or unplug until it finishes. "
          L"Maintenance mode restarts the radio and keeps your pairings."},
-        {Icon::Bluetooth, p.accent, L"Wireless keyboard update",
-         L"Set up via USB once. Select this PC’s BT slot and choose Update via BT from the same Windows account. "
-         L"The keyboard restarts and reconnects. Stage test only transfers a radio copy. RGB works on battery."},
+        {Icon::Bluetooth, p.accent, L"Wireless updates",
+         L"Use your setup PC and Windows account. Choose Keyboard via BT, then Radio via BT. "
+         L"Keep power on during the Bluetooth outage. Stage test checks delivery only."},
         {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxUpdater\\logs"},
     }});
 }
@@ -151,24 +151,35 @@ bool confirm_install() {
     return show({L"Wireless keyboard update", {
         {Icon::Bluetooth, colors().accent, L"Install keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" via Bluetooth?",
          L"Use the PC and Windows account that set up wireless updates. The signed update replaces the previous staging copy or alternate image. Slot A and your settings are kept."},
-        {Icon::Info, colors().warning, L"Allow a few minutes and two restarts",
+        {Icon::Info, colors().warning, L"Allow several minutes and multiple restarts",
          L"Charge to at least 30% or connect USB power. Stay on this BT slot and avoid typing. You can pause before activation. Wait for the running version check."}
-    }, L"Update via BT"});
+    }, L"Keyboard via BT"});
+}
+
+bool confirm_wireless_radio() {
+    return show({L"Wireless radio update", {
+        {Icon::Radio, colors().violet, L"Install radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" over Bluetooth?",
+         L"Install keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" first. Use the same Windows account and BT slot. "
+         L"Charge to at least 60% or use stable USB power. The keyboard checks the signed image before installation."},
+        {Icon::Info, colors().warning, L"Bluetooth will disconnect",
+         L"Leave power on, avoid typing and do not change modes. The keyboard finishes locally. "
+         L"Allow several minutes for Bluetooth to reconnect and verify the version."}
+    }, L"Radio via BT"});
 }
 
 bool confirm_stage() {
     return show({L"Wireless staging test", {
-        {Icon::Bluetooth, colors().accent, L"Transfer a signed test image?",
-         L"Install the current keyboard and radio builds first. This sends the bundled radio image over Bluetooth to reserved storage on the keyboard. It will stay there after the test."},
+        {Icon::Bluetooth, colors().accent, L"Test delivery of radio " + widen(K1_BUNDLE_RADIO_VERSION) + L"?",
+         L"Use the bundled keyboard firmware and the Windows account that enrolled it. This verifies a signed copy in keyboard storage."},
         {Icon::Info, colors().warning, L"No installation or reboot",
-         L"Use at least 30% battery or connect USB power. Stay on this BT slot and avoid typing. You can pause and resume from verified pages."}
-    }, L"Stage image"});
+         L"Use at least 60% battery or stable USB power. Stay on this BT slot and avoid typing. A restart clears the part stored in RAM."}
+    }, L"Stage test"});
 }
 
 bool confirm_keyboard(bool setup) {
     if (setup) return show({L"Set up wireless updates", {
         {Icon::Keyboard, colors().accent, L"Install keyboard " + widen(K1_SETUP_VERSION) + L" for USB setup?",
-         L"This installs Slot A and enrolls a signing key for your Windows account. The private key stays on this PC. After restart, choose Update via BT for " + widen(K1_BUNDLE_KB_VERSION) + L"."},
+         L"This installs Slot A and enrolls a signing key for your Windows account. The private key stays on this PC. After restart, use Radio via BT if your radio needs updating."},
         {Icon::Info, colors().warning, app.keep_settings ? L"Keep settings" : L"Reset all settings",
          app.keep_settings ? L"Keep USB connected until restart. The updater skips your VIA keymap and lighting settings."
                            : L"This will erase your VIA keymap and lighting settings. Keep USB connected until restart."}

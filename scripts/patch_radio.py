@@ -19,9 +19,9 @@ ORIGINAL_SIZE = 98468
 ORIGINAL_VERSION = b"0.2.2"
 # Radio version: bump by 0.0.1 for every radio change (see AGENTS.md). Exactly
 # five ASCII bytes at fixed offsets, so each component is one digit.
-REPORTED_VERSION = b"0.3.0"  # Encrypted stage-only transport plus RGB.
+REPORTED_VERSION = b"0.3.1"  # First keyboard-managed radio release. Same transport as 0.3.0.
 OUTPUT_NAME = f"keychron_spi_tmode_fw{REPORTED_VERSION.decode()}_idle24h.bin"
-OUTPUT_SHA256 = "194799e4447365167cc343d662296b7f74a558d69f13ce4aa9bad30cf66048fc"
+OUTPUT_SHA256 = "af241cc6cec188fc3cd4654143c0215a7221191c2086a940b8e13ba6d6e62e5d"
 # Bluetooth information value, module/version replies, KCFWID tag 0x02.
 VERSION_OFFSETS = (0x16BAC, 0x16E34, 0x16EF9)
 GETTER = 0xCC3C

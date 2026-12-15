@@ -256,6 +256,7 @@ struct Session {
     OwnerKey *owner;
     const uint8_t *factory_hash;
     bool signing;
+    std::string revision;
     bool (*activate)(void *);
     void log(const std::string &text) { io.log(io.ctx, K1_LOG_INFO, text.c_str()); }
 };
@@ -326,9 +327,10 @@ std::string connect_device(Session &s) {
     }
     auto chars = characteristics(s.control);
     bool test = s.action == BluetoothAction::Test;
-    if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install) && version != "0.3.0")
-        throw Failure{"Transfer requires radio 0.3.0. Update the radio over USB."};
-    if (!test && version != "0.2.9" && version != "0.3.0")
+    bool supported = version == "0.3.0" || version == "0.3.1";
+    if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio) && !supported)
+        throw Failure{"Update requires radio 0.3.0 or 0.3.1."};
+    if (!test && version != "0.2.9" && !supported)
         throw Failure{"Update both chips over USB for Bluetooth RGB."};
     s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),
                                                    test ? "Bluetooth test value" : "Bluetooth control value");
@@ -338,6 +340,7 @@ std::string connect_device(Session &s) {
     if (test) required |= G::GattCharacteristicProperties_Notify;
     if ((unsigned)properties != required) throw Failure{"Unexpected Bluetooth properties. No write sent."};
     check(s.mailbox->put_ProtectionLevel(G::GattProtectionLevel_EncryptionRequired), "Require encrypted Bluetooth");
+    s.revision = version;
     return version;
 }
 
@@ -347,7 +350,8 @@ bool reconnect(void *ctx) {
     s.control.Reset();
     s.device.Reset();
     try {
-        return connect_device(s) == "0.3.0";
+        connect_device(s);
+        return true;
     } catch (const Failure &e) {
         s.log(e.message);
         return false;
@@ -364,7 +368,7 @@ BluetoothResult run(Session &s, bool usb_expected) {
                     [](void *, unsigned ms) { Sleep(ms); },
                     [](void *ctx, int, const char *line) { static_cast<Session *>(ctx)->log(line); },
                     s.observer ? observe : nullptr};
-    if (s.action == BluetoothAction::Install) {
+    if (s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio || s.action == BluetoothAction::Stage) {
         k1_version v;
         if (!k1_version_parse(K1_BUNDLE_KB_VERSION, &v)) throw Failure{"Invalid keyboard version."};
         auto sign = [](void *ctx, const uint8_t *header, uint8_t *sig) {
@@ -375,14 +379,15 @@ BluetoothResult run(Session &s, bool usb_expected) {
         char confirmed = 0;
         k1_ota_job job{*s.stage, (uint16_t)(v.major*100+v.minor*10+v.patch), &s, sign, s.activate, reconnect,
                        s.factory_hash, &confirmed};
-        const char *error = k1_ble_install(&io, version.c_str(), nonce, &job);
+        auto newest = [](void *ctx) { return static_cast<Session *>(ctx)->revision == K1_BUNDLE_RADIO_VERSION; };
+        bool dry = s.action == BluetoothAction::Stage;
+        const char *error = s.action == BluetoothAction::Install ? k1_ble_install(&io, version.c_str(), nonce, &job) :
+            k1_ble_radio(&io, version.c_str(), nonce, &job, s.factory_hash + 32, dry, newest);
         if (error) throw Failure{s.owner->error.empty() ? error : s.owner->error};
-        return {true, false, false, std::string("Keyboard " K1_BUNDLE_KB_VERSION " verified in Slot ") + confirmed + ".", confirmed};
-    }
-    if (s.action == BluetoothAction::Stage) {
-        const char *error = k1_ble_stage(&io, version.c_str(), nonce, s.stage);
-        if (error) throw Failure{error};
-        return {true, false, false, "Staged image verified. No firmware installed."};
+        std::string message = dry ? "Staged image verified. No firmware installed." :
+            s.action == BluetoothAction::Radio ? "Radio " K1_BUNDLE_RADIO_VERSION " verified over Bluetooth." :
+            std::string("Keyboard " K1_BUNDLE_KB_VERSION " verified in Slot ") + confirmed + ".";
+        return {true, false, false, message, confirmed, s.revision};
     }
     if (!test) {
         const bool on = s.action == BluetoothAction::On;
@@ -429,7 +434,7 @@ BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_
     if (FAILED(hr)) return {false, usb_expected, false, "Cannot initialize Windows Bluetooth"};
     try {
         OwnerKey owner;
-        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, factory_hash, false, activate};
+        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, factory_hash, false, {}, activate};
         result = run(session, usb_expected);
     } catch (const Failure &e) {
         result.message = e.message;

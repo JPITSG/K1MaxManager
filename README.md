@@ -6,13 +6,13 @@ This is a QMK/ChibiOS-based port. It uses the existing LKBT51 radio module and r
 
 Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md), and [prompt return to STOP after background radio wakes](docs/background-wake.md). RGB features and the 24-hour timeout remain available. Custom radio 0.2.8 corrects [READY stalls after Caps feedback](docs/caps-lock-recovery.md), with matching keyboard fixes for stale acknowledgments and rejected reports. It keeps ordinary Bluetooth suspend; experimental deep retention remains withdrawn after [idle wake failures](docs/idle-recovery.md).
 
-The [Windows updater](docs/windows-updater.md) embeds **keyboard 0.0.6** and **radio 0.3.0**. To test [wireless keyboard installation](docs/wireless-keyboard.md), choose **Set up via USB** in DFU mode to enroll this PC with 0.0.5 in Slot A. Then select **Update via BT** for 0.0.6 in Slot B. **Flash keyboard** installs 0.0.6 directly as wired recovery. Leave radio 0.3.0 installed. The app also supports [Bluetooth RGB](docs/windows-updater.md#bluetooth-rgb) and the [staging test](docs/wireless-staging.md). [AGENTS.md](AGENTS.md) defines the bump-build-commit workflow.
+The [Windows updater](docs/windows-updater.md) embeds **keyboard 0.0.7** and **radio 0.3.1**. On a keyboard enrolled in Phase 5, use the same PC and Windows account. Choose **Keyboard via BT** first, check the signed delivery with **Stage test**, then choose **Radio via BT**. See [Phase 6 instructions and recovery limits](docs/wireless-radio.md) before the first installation. Keep power on throughout the Bluetooth outage. [AGENTS.md](AGENTS.md) defines the bump-build-commit workflow.
 
-The Windows app also has a [Bluetooth link test](docs/bluetooth-link.md). The user confirmed both runs and the independent USB bridge check on keyboard 0.0.1 and radio 0.2.8. Radio installation still uses USB.
+The Windows app also has a [Bluetooth link test](docs/bluetooth-link.md). The user confirmed both runs and the independent USB bridge check on keyboard 0.0.1 and radio 0.2.8. The wired update paths remain available for setup and recovery.
 
 The keyboard also has [bounded, keypress-driven reconnect recovery](docs/reconnect-recovery.md) when a radio attempt ends in sleep or its final notification is missed. The retry deadline continues through MCU STOP; ordinary connected use adds no periodic work. The reconnect correction is independent of the RGB feature.
 
-The user confirmed Bluetooth RGB, wireless staging and the Phase 4 Slot A test on hardware. **Phase 5 wireless installation awaits its first physical test.** Radio 0.2.6 remains withdrawn. See [validation](docs/validation.md) for details.
+The user confirmed Bluetooth RGB, wireless staging, the Phase 4 Slot A test and the Bluetooth upgrade to 0.0.6. **Phase 6 radio installation awaits physical testing.** Radio 0.2.6 remains withdrawn. See [validation](docs/validation.md) for details.
 
 ## Build
 
@@ -51,7 +51,7 @@ Outputs in `dist/`:
 
 - `K1MaxUpdater.exe`: Windows updater with both images embedded; see [the updater guide](docs/windows-updater.md).
 - `k1max_ansi_rgb.bin` includes the recovery loader, a settings gap, the primary application and the DFU suffix.
-- `keychron_spi_tmode_fw0.3.0_idle24h.bin`: separate radio firmware with the 24-hour timeout, opt-in ordinary Bluetooth suspend and corrected READY handling; see [reproduction](docs/radio-timeout.md) and [the Caps correction](docs/caps-lock-recovery.md).
+- `keychron_spi_tmode_fw0.3.1_idle24h.bin`: separate radio firmware with the 24-hour timeout, opt-in ordinary Bluetooth suspend and corrected READY handling; see [reproduction](docs/radio-timeout.md) and [the Caps correction](docs/caps-lock-recovery.md).
 - `.elf` and `.map` describe the primary application. Loader symbols, setup artifacts and the separately linked wireless image stay in `build/boot/`.
 - `.json`: VIA definition; `manifest.json`, `SHA256SUMS`, and `size.txt`: build provenance and sizes.
 

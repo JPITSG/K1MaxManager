@@ -7,14 +7,14 @@
 // the radio test or the control space. The sender supplies no addresses.
 enum {
     OTA_FIRST = 0x4000, OTA_INFO = 0xFF00, OTA_BASE, OTA_BEGIN, OTA_VERIFY,
-    OTA_APPLY, OTA_RETURN, OTA_OFFSET = K1_ALTERNATE - K1_SECONDARY,
+    OTA_APPLY, OTA_RETURN, RF_BEGIN, RF_APPLY, RF_STATUS, RF_TOKEN, OTA_OFFSET = K1_ALTERNATE - K1_SECONDARY,
     OTA_DIGEST = 0xFF20, OTA_MATCH = 0x70,
     OTA_PAGES = K1_SLOT_SIZE / STAGE_PAGE,
 };
 #define OTA_DOMAIN "K1-UPDATE-V5"
 enum ota_status {
     OTA_A = 0x50, OTA_B, OTA_TRIAL, OTA_ROLLBACK, OTA_BASE_OK, OTA_NEXT, OTA_CHECKED,
-    OTA_RESTART, OTA_LEAVE_B, OTA_NO_KEY, OTA_BAD_KEY, OTA_OLD, OTA_BAD_A, OTA_BUSY
+    OTA_RESTART, OTA_LEAVE_B, OTA_NO_KEY, OTA_BAD_KEY, OTA_OLD, OTA_BAD_A, OTA_BUSY, OTA_RF_START, OTA_RF_POWER, OTA_RF_REPLY = 0x80
 };
 
 // First signature covers the boot header. Second signature binds the
@@ -32,7 +32,7 @@ static inline bool ota_index(uint16_t index) {
     if (index >= OTA_DIGEST && index < OTA_DIGEST+16) return true;
 #endif
     return (index >= OTA_FIRST && index < OTA_DATA + K1_SLOT_SIZE/16) ||
-           (index >= OTA_INFO && index <= OTA_RETURN);
+           (index >= OTA_INFO && index <= RF_TOKEN);
 }
 
 typedef struct {

@@ -66,7 +66,7 @@ class InstallTests(unittest.TestCase):
             if os.environ.get('SANITIZE') == '1':
                 flags += ['-fsanitize=address,undefined','-fno-omit-frame-pointer']
             subprocess.run([os.environ.get('CC','cc'),*flags,'-I',core,'-I',board/'app',ROOT/'tests/ota.c',
-                            board/'app/ota.c',board/'boot/choose.c',core/'k1_image.c',core/'k1_owner.c',core/'k1_ota.c',
+                            board/'app/ota.c',board/'app/radio_install.c',board/'boot/choose.c',core/'k1_image.c',core/'k1_owner.c',core/'k1_ota.c',
                             '-o',d/'test'],check=True)
             subprocess.run([d/'test',factory,d/'app',d/'modulus',d/'challenge',d/'ticket',d/'previous',
                             d/'enrolled',d/'result',d/'second'],check=True)

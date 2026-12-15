@@ -1,5 +1,7 @@
 # Phase 5 — wireless keyboard updates
 
+**Historical 0.0.6 rollout.** The user confirmed the wireless upgrade to 0.0.6. The current [Phase 6 release](wireless-radio.md) uses **Keyboard via BT** and **Radio via BT**. Existing enrollment carries forward. A fresh setup now installs 0.0.7 in A.
+
 This is the first hardware test of the Bluetooth installer for the **K1 Max ANSI RGB**. The Windows updater carries the USB setup image (0.0.5), the wireless keyboard image (0.0.6), wired recovery (0.0.6) and radio 0.3.0. The installed radio stays on 0.3.0.
 
 ## First update

@@ -19,7 +19,7 @@
 #include "packet.h"
 #include "transport.h"
 #include "lighting.h"
-#include "ota.h"
+#include "radio_install.h"
 #include "lpm.h"
 #include "wireless.h"
 #include "wireless_event_type.h"
@@ -280,7 +280,7 @@ void lkbt51_init(bool wakeup_from_low_power_mode) {
 }
 
 bool lkbt51_connect_pending(void) { return connect_pending; }
-bool lkbt51_io_pending(void) { return update_maintenance || control_count || sleep_phase; }
+bool lkbt51_io_pending(void) { return rf_busy() || update_maintenance || control_count || sleep_phase; }
 bool lkbt51_wake_pulse_active(void) { return wake_state == WAKE_LOW; }
 
 static void lkbt51_start_wake(void) {
@@ -475,6 +475,7 @@ void lkbt51_read(uint8_t* payload, uint8_t len) {
 }
 
 void lkbt51_diagnostic_rx(const uint8_t *data) {
+    if (rf_busy()) return;
     uint8_t reply[29] = {10, data[2]};
     switch (data[2]) {
         case 0: // Volatile state and counters, versioned independently of firmware.
@@ -805,6 +806,7 @@ void lkbt51_dfu_tx(uint8_t rsp, uint8_t* data, uint8_t len, uint8_t sn) {
 }
 #endif
 void lkbt51_dfu_rx(uint8_t* data, uint8_t length) {
+    if (rf_busy()) return;
     if (length != RAW_EPSIZE || (data[1] != 0x55 && data[1] != 0x56)) return;
     if (!k1_packet_valid(data, length, data[1])) return;
     uint8_t *command = data + PACKECT_HEADER_LEN;
@@ -945,7 +947,7 @@ static void bluetooth_request(const uint8_t *data, uint8_t len) {
         if (len != 23 || ota_restarting()) return;
         uint16_t index = stage_index(data+3);
         if (ota_index(index)) {
-            if (index == OTA_BEGIN) stage_disconnect();
+            if (index == OTA_BEGIN || index == RF_BEGIN) stage_disconnect();
             ota_device dev = ota_board();
             if (!ota_receive(&dev, data+3, result+1)) return;
         } else {
@@ -963,7 +965,46 @@ static void bluetooth_request(const uint8_t *data, uint8_t len) {
     lkbt51_send_frame(result, sizeof(result), false, lkbt51_next_sequence());
 }
 
+// Exclusive local update. As with the USB bridge, retire status interrupts
+// but never enqueue connection work or negotiate sleep during radio DFU.
+static void local_begin(void) {
+    lkbt51_finish_wake();
+    connect_pending=false;
+    diagnostic_capture=false;
+    update_maintenance=true;
+    expect_len=64;
+    lkbt51_init(false);
+}
+static void local_end(void) {
+    update_maintenance=false;
+    lkbt51_init(false);
+    k1_radio_update_ended();
+    lpm_timer_reset();
+}
+static bool local_send(uint8_t *data,uint8_t len,bool ack,uint8_t sn) {
+    if (!dfu_started) lkbt51_wake();
+    return lkbt51_send_frame(data,len,ack,sn);
+}
+static unsigned local_receive(uint8_t *out) {
+    if (gpio_read_pin(LKBT51_INT_INPUT_PIN)) return 0;
+    uint8_t buf[68]={0};
+    lkbt51_read(buf,64);
+    if (buf[4]!=0xAA) return 0;
+    if (buf[5]&LK_EVT_MSK_CONNECTION) lkbt51_send_conn_evt_ack();
+    const uint8_t *frame=buf+14;
+    if (!(buf[5]&LK_EVT_MSK_MD) || !k1_packet_valid(frame,54,0x57) || frame[5]!=LKBT51_EVT_OTA_RSP) return 0;
+    unsigned n=frame[2]-3;
+    memcpy(out,frame+6,n);
+    return n;
+}
+static void local_wait(uint16_t ms) { wait_ms(ms); }
+
 void lkbt51_task(void) {
+    if (rf_busy()) {
+        static const rf_io io={timer_read32,local_wait,local_begin,local_end,lkbt51_next_sequence,local_send,local_receive};
+        rf_task(&io);
+        return;
+    }
 #define VALID_DATA_START_INDEX 4
 #define BUFFER_SIZE (PACKET_MAX_LEN + 4)
 

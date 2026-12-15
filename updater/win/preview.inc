@@ -49,18 +49,18 @@ void preview_state(const std::wstring &command_line) {
         app.dfu.count = 1;
         app.dfu.driver_ok = true;
         app.dfu.service = L"WinUSB";
-        app.last_keyboard_version = "0.0.4";
+        app.last_keyboard_version = "0.0.6";
         append_log(L"21:15:40  STM32 bootloader detected (WinUSB)");
     } else if (state == L"driver") {
         app.dfu.count = 1;
         append_log(L"21:15:40  STM32 bootloader detected; WinUSB driver not bound");
     }
     if (state == L"setup") {
-        keyboard(0x0005,K1_TRANSPORT_BT);
+        keyboard(0x0007,K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
         app.probe.boot_slot = 'A';
-        app.stage_note = L"USB setup complete. Select BT, then choose Update via BT.";
+        app.stage_note = L"Setup complete. Choose Radio via BT.";
         app.stage_tone = Tone::Info;
         append_log(L"21:15:40  Keyboard firmware " + widen(K1_SETUP_VERSION) + L" installed");
     }
@@ -78,6 +78,7 @@ void preview_state(const std::wstring &command_line) {
         } else if (state == L"installed") {
             app.stage_tone = Tone::Success;
             app.last_bt_slot = 'B';
+            app.last_bt_radio = "0.3.0";
             app.stage_note = L"Keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" verified in Slot B.";
             append_log(L"21:18:21  STM32: running " + widen(K1_BUNDLE_KB_VERSION) + L" in slot B.");
             append_log(L"21:18:22  STM32: running image SHA-256 matches the bundle.");
@@ -88,14 +89,39 @@ void preview_state(const std::wstring &command_line) {
             set_status(L"Update unconfirmed · see Activity",Tone::Error,995);
         }
     }
+    if (state == L"rfupload" || state == L"rfflash" || state == L"rfok" || state == L"rferror") {
+        app.action = BluetoothAction::Radio;
+        app.stage_tone = Tone::Info;
+        append_log(L"21:21:02  STM32: running " + widen(K1_BUNDLE_KB_VERSION) + L" in slot B.");
+        if (state == L"rfupload" || state == L"rfflash") {
+            app.job = JOB_BLE;
+            app.pause_stage = state == L"rfflash" ? 2 : 0;
+            app.stage_note = app.pause_stage ? L"Keep power on. Bluetooth is offline." : L"Sending radio firmware to the keyboard.";
+            set_status(app.pause_stage ? L"Installing radio · waiting for reconnection" :
+                        L"Received 36,864 / " + grouped(K1_PACKED_SIZE) + L" bytes",Tone::Info,app.pause_stage ? -1 : 529);
+            if (app.pause_stage) append_log(L"21:23:02  Radio verified in keyboard storage. Bluetooth will go offline during local installation.");
+        } else if (state == L"rfok") {
+            app.last_bt_slot = 'B';
+            app.last_bt_radio = K1_BUNDLE_RADIO_VERSION;
+            app.stage_tone = Tone::Success;
+            app.stage_note = L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" verified over Bluetooth.";
+            append_log(L"21:24:05  STM32: radio install result 2, 6225 blocks acknowledged.");
+            append_log(L"21:24:07  Wireless radio: " + app.stage_note);
+            set_status(L"Radio version verified over Bluetooth",Tone::Success,1000);
+        } else {
+            app.stage_tone = Tone::Error;
+            app.stage_note = L"Radio version unconfirmed. Check via USB.";
+            set_status(L"Update unconfirmed · see Activity",Tone::Error,-1);
+        }
+    }
     if (state == L"stage" || state == L"paused" || state == L"verified") {
         app.action = BluetoothAction::Stage;
-        append_log(L"21:15:40  STM32: signature accepted. 0 of " + std::to_wstring(K1_BUNDLE_RADIO_SIZE) + L" bytes already verified.");
+        append_log(L"21:15:40  STM32: signature accepted. 0 of " + std::to_wstring(K1_PACKED_SIZE) + L" bytes already verified.");
         if (state == L"stage") {
             app.job = JOB_BLE;
             app.stage_note = L"Only the reserved test area is used. No installation or reboot.";
             app.stage_tone = Tone::Info;
-            set_status(L"Received 55,296 / " + grouped(K1_BUNDLE_RADIO_SIZE) + L" bytes", Tone::Info, 549);
+            set_status(L"Received 55,296 / " + grouped(K1_PACKED_SIZE) + L" bytes", Tone::Info, 549);
         } else if (state == L"paused") {
             app.resume_stage = true;
             app.stage_note = L"Paused. Resume to continue from verified flash.";
@@ -142,7 +168,7 @@ void preview_state(const std::wstring &command_line) {
         app.job = JOB_RADIO;
         append_log(L"21:16:10  Flashing radio firmware " + widen(K1_BUNDLE_RADIO_VERSION));
         append_log(L"21:16:12  Exclusive radio update mode active");
-        append_log(L"21:16:13  Transferring " + grouped(K1_BUNDLE_RADIO_SIZE) + L" bytes");
+        append_log(L"21:16:13  Transferring " + grouped(K1_PACKED_SIZE) + L" bytes");
         set_status(L"Transferring block 3,904 / " + grouped((K1_BUNDLE_RADIO_SIZE+15)/16), Tone::Normal, 620);
     } else if (state == L"failed") {
         set_status(L"Failed: Verify mismatch at 0x08009A00 (read 00, expected 7F)", Tone::Error, 612);
@@ -179,7 +205,8 @@ bool check_preview() {
         if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
         for (HWND button : {app.ble, app.rgb_on, app.rgb_off})
             if (!!IsWindowEnabled(button) != (!busy() && !app.dfu.count && app.kb.count <= 1)) return false;
-        if (!!IsWindowEnabled(app.stage_button) != ((staging() && !installing()) || (bluetooth_ready() && app.last_bt_slot != 'B'))) return false;
+        if (!!IsWindowEnabled(app.stage_button) != ((staging() && app.action==BluetoothAction::Stage) || bluetooth_ready())) return false;
+        if (!!IsWindowEnabled(app.radio_bt) != ((radio_installing() && !app.pause_stage) || bluetooth_ready())) return false;
         if (!!IsWindowEnabled(app.install) != (keyboard_flash_ready() || (installing() && !app.pause_stage) || bluetooth_ready())) return false;
         if ((flashing() || job == JOB_BLE) && (IsWindowEnabled(app.keep) || IsWindowEnabled(app.rescan) ||
                            IsWindowEnabled(app.flash_kb) || IsWindowEnabled(app.flash_radio))) return false;

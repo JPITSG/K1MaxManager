@@ -8,12 +8,13 @@ constexpr UINT WM_K1_OPEN_BLE = WM_APP + 16;
 LRESULT open_ble_on_ui(LPARAM request);
 void close_ble_ui();
 
-enum class BluetoothAction { Test, Off, On, Stage, Install };
+enum class BluetoothAction { Test, Off, On, Stage, Install, Radio };
 
 struct BluetoothResult {
     bool ble_ok = false, usb_expected = false, usb_ok = false;
     std::string message;
     char confirmed_slot = 0;
+    std::string radio = {};
 };
 
 // Run only on explicit user requests, serialized with USB operations.

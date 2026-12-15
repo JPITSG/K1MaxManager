@@ -5,6 +5,7 @@ read cleanup and command-dispatch instructions themselves are not stubbed.
 """
 import unittest
 import uuid
+import zlib
 from test_radio_patch import ROOT, TC32, radio
 import radio_sleep as sleep
 
@@ -157,6 +158,52 @@ class VendorRadioTests(unittest.TestCase):
         cpu.ram[0x844158] = len(spi)
         self.call(cpu, 0xA48C)
         cpu.ram[0x844150] = cpu.ram[0x844158] = 0
+
+    def test_indexed_radio_install(self):
+        # Exercise the installed 0.3.0 receive path against the 0.3.1 file.
+        # Enter at the indexed DFU boundary and model the flash peripheral.
+        cpu = self.rgb_device()
+        image = cpu.code
+        original = bytearray(image)
+        for offset in radio.VERSION_OFFSETS:
+            original[offset:offset+5] = b"0.3.0"
+        original[-4:] = (zlib.crc32(original[:-4]) ^ 0xFFFFFFFF).to_bytes(4, "little")
+        self.assertEqual(radio.sha256(original), "194799e4447365167cc343d662296b7f74a558d69f13ce4aa9bad30cf66048fc")
+        cpu.code = original
+        cpu.ram[0x8496FA] = cpu.ram[0x8496FB] = 1
+        cpu.external[0xDACC] = lambda c: c.r.__setitem__(0, 0)
+
+        def exchange(seq, body):
+            n = len(body)+2
+            command = bytes([0xAA, 0x56 if body[0] == 0x64 else 0x55, n, n ^ 255, seq])
+            command += body + sum(body).to_bytes(2, "little")
+            cpu.write(0x8441FC, int.from_bytes(command, "little"), len(command))
+            cpu.ram[0x844150] = 1
+            cpu.ram[0x844158] = len(command)
+            self.call(cpu, 0xA48C)
+            cpu.ram[0x844150] = cpu.ram[0x844158] = 0
+            data = cpu.read(0x847F00, 64).to_bytes(64, "little")
+            self.assertEqual(data[:2], bytes([0xAA, 0x80]))
+            self.assertEqual(data[10:12], bytes([0xAA, 0x57]))
+            self.assertEqual(data[12] ^ data[13], 255)
+            end = 13 + data[12]
+            self.assertEqual(sum(data[15:end]), int.from_bytes(data[end:end+2], "little"))
+            self.call(cpu, 0xE90)
+            cpu.writes.clear()
+            return data[15:end]
+
+        crc = 0
+        for i in range(0, len(image), 16):
+            block = i//16+1
+            seq = block%255+1
+            chunk = image[i:i+16]
+            crc = zlib.crc32(chunk, crc)
+            expected = bytes([0xA3, seq, 0x64, 0, block%256]) + (crc ^ 0xFFFFFFFF).to_bytes(4, "little")
+            self.assertEqual(exchange(seq, bytes([0x64, 0, block%256])+chunk), expected)
+            if block in (1, 256, 257):
+                self.assertEqual(exchange(seq, bytes([0x64, 1, block%256])+chunk), expected)
+        self.assertEqual(crc, 0xFFFFFFFF)
+        self.assertEqual(exchange(31, bytes([0x65])+bytes(8)), bytes([0xA3, 31, 0x65, 0, 0]))
 
     def test_stage_transport(self):
         cpu = self.rgb_device()

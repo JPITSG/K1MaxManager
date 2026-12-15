@@ -1,5 +1,7 @@
 # Phase 3 — wireless staging test
 
+**Historical test.** The [current Phase 6 diagnostic](wireless-radio.md) uses separate signed test authorization and compressed storage in both running slots. The original protocol below describes the earlier flash-only diagnostic.
+
 **Stage test** sends the bundled 99,588-byte LKBT51 radio image over Bluetooth to reserved storage on the STM32 keyboard. The radio stays in normal Bluetooth mode. The test stops after verification. There is no operation to install the image, change the boot target, enter radio maintenance, erase a sector or reboot.
 
 ## First physical test

@@ -25,7 +25,7 @@ using namespace ui;
 namespace {
 
 enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS, WM_APP_RESTART };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT };
 enum { TIMER_SCAN = 1 };
 enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
@@ -67,8 +67,8 @@ std::wstring grouped(unsigned long long value) {
 /* ---- Bundled images -------------------------------------------------------- */
 
 struct Bundle {
-    const uint8_t *keyboard = nullptr, *radio = nullptr, *wireless = nullptr, *setup = nullptr;
-    size_t keyboard_size = 0, keyboard_body = 0, radio_size = 0, wireless_size = 0, setup_size = 0, setup_body = 0;
+    const uint8_t *keyboard = nullptr, *radio = nullptr, *wireless = nullptr, *setup = nullptr, *packed = nullptr;
+    size_t keyboard_size = 0, keyboard_body = 0, radio_size = 0, wireless_size = 0, setup_size = 0, setup_body = 0, packed_size = 0;
     bool ok = false;
     std::wstring problem;
 };
@@ -102,6 +102,9 @@ Bundle load_bundle() {
     else if (!resource(IDR_WIRELESS_IMAGE, &b.wireless, &b.wireless_size) || b.wireless_size != K1_BUNDLE_BT_SIZE ||
              !digest_is(b.wireless, b.wireless_size, K1_BUNDLE_BT_SHA256))
         problem = "Bundled wireless image is damaged";
+    else if (!resource(IDR_PACKED_IMAGE, &b.packed, &b.packed_size) || b.packed_size != K1_PACKED_SIZE ||
+             !digest_is(b.packed, b.packed_size, K1_PACKED_SHA256))
+        problem = "Bundled wireless radio package is damaged";
     else if (!resource(IDR_SETUP_IMAGE, &b.setup, &b.setup_size) || b.setup_size != K1_SETUP_SIZE ||
              !digest_is(b.setup, b.setup_size, K1_SETUP_SHA256))
         problem = "Bundled setup image is damaged";
@@ -172,13 +175,14 @@ struct App {
     HWND ble = nullptr, rgb_off = nullptr, rgb_on = nullptr;
     BluetoothAction action = BluetoothAction::Test;
     BluetoothResult last_ble;
-    HWND stage_button = nullptr, install = nullptr;
+    HWND stage_button = nullptr, install = nullptr, radio_bt = nullptr;
     volatile LONG pause_stage = 0;
-    bool stage_dialog = false, resume_stage = false, resume_install = false, stage_receiving = false;
+    bool stage_dialog = false, resume_stage = false, resume_radio = false, resume_install = false, stage_receiving = false;
     std::wstring stage_note;
     Tone stage_tone = Tone::Quiet;
     bool close_after_ble = false, setup = false;
     char last_bt_slot = 0;
+    std::string last_bt_radio;
     UINT dpi = 96;
     bool dark_mode_on = false;
     HFONT title = nullptr, subtitle = nullptr, label = nullptr, big = nullptr, mid = nullptr, body = nullptr, small = nullptr,
@@ -212,7 +216,8 @@ int S(int value) { return MulDiv(value, (int)app.dpi, 96); }
 
 bool busy() { return app.job != JOB_NONE; }
 bool installing() { return app.job == JOB_BLE && app.action == BluetoothAction::Install; }
-bool staging() { return app.job == JOB_BLE && (app.action == BluetoothAction::Stage || installing()); }
+bool radio_installing() { return app.job == JOB_BLE && app.action == BluetoothAction::Radio; }
+bool staging() { return app.job == JOB_BLE && (app.action == BluetoothAction::Stage || installing() || radio_installing()); }
 bool flashing() { return app.job == JOB_KEYBOARD || app.job == JOB_RADIO; }
 
 std::string keyboard_version() {
@@ -306,7 +311,8 @@ Card keyboard_card() {
         if (app.probed && app.probe_ok && app.probe.boot_slot)
             c.values[1] = format(L"Slot %lc · Maintenance v2", (wint_t)app.probe.boot_slot);
         c.hint = cmp == 0 ? L"Your keyboard is up to date. To reinstall, follow the DFU instructions in Help."
-                 : version == K1_SETUP_VERSION ? L"Select this PC’s BT slot, unplug USB and choose Update via BT below."
+                 : app.probed && app.probe_ok && app.probe.boot_slot && version >= "0.0.5"
+                 ? L"Use Keyboard via BT with the Windows account that enrolled this keyboard."
                  : L"Unplug USB. Hold reset under the Space keycap, reconnect USB and release after 2 seconds.";
     } else if (app.last_bt_slot || installing()) {
         c.subtitle = L"STM32F401 · Bluetooth";
@@ -330,9 +336,11 @@ Card keyboard_card() {
         c.pill = L"USB offline";
         c.values[0] = L"—";
         c.values[1] = L"—";
-        c.hint = L"Connect via USB. For DFU mode, hold reset under the Space keycap while plugging in.";
+        c.hint = L"Use Keyboard via BT after enrollment. For USB setup or recovery, see Help.";
     }
-    if (app.job == JOB_RADIO) {
+    if (radio_installing()) {
+        c.hint = L"Keep power on and stay on this BT slot until the radio version is verified.";
+    } else if (app.job == JOB_RADIO) {
         c.hint = L"Keep the keyboard connected while the radio updates. Controls will return afterward.";
     } else if (app.job == JOB_KEYBOARD) {
         c.tone = Tone::Info;
@@ -359,21 +367,34 @@ Card radio_card() {
         c.hint = L"After the keyboard restarts, keep USB connected and switch to BT to access the radio.";
         return c;
     }
+    if (radio_installing()) {
+        c.subtitle = L"LKBT51 · Bluetooth";
+        c.pill = L"Updating";
+        c.tone = Tone::Info;
+        c.values[0] = app.pause_stage == 2 ? L"Local SPI" : L"Bluetooth";
+        c.values[1] = app.pause_stage == 2 ? L"Installing" : L"Checking image";
+        c.hint = app.pause_stage == 2 ? L"Keep power on. Bluetooth will reconnect after the keyboard finishes installing the radio."
+                                     : L"Keep this BT slot selected. Bluetooth will disconnect during installation.";
+        return c;
+    }
     if (app.last_bt_slot && !app.kb.count) {
+        bool current = app.last_bt_radio == K1_BUNDLE_RADIO_VERSION;
+        c.subtitle = L"LKBT51 · Bluetooth";
         c.caption = L"Last BT check";
-        c.installed = c.bundled;
-        c.pill = L"Current";
-        c.tone = Tone::Success;
+        c.installed = widen(app.last_bt_radio);
+        c.pill = current ? L"Current" : L"Update available";
+        c.tone = current ? Tone::Success : Tone::Warning;
         c.values[0] = L"Bluetooth";
         c.values[1] = L"USB offline";
-        c.hint = L"The radio version was read over Bluetooth. Radio updates still require USB.";
+        c.hint = current ? L"The paired radio reported the bundled version over Bluetooth."
+                         : L"Choose Radio via BT below to update this radio without a cable.";
         return c;
     }
     if (app.kb.count != 1) {
         c.pill = L"USB offline";
         c.values[0] = L"—";
         c.values[1] = L"—";
-        c.hint = L"Connect the USB cable and set the mode switch to BT to check or update the radio.";
+        c.hint = L"Install keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" first. Then use Radio via BT with this PC’s BT slot selected.";
         return c;
     }
     if (!app.probed) {
@@ -581,7 +602,7 @@ void paint_bluetooth(HDC dc) {
     std::wstring line = L"Select the BT slot paired to this PC. RGB works without USB.";
     Tone tone = Tone::Quiet;
     if (app.job == JOB_BLE) {
-        if (installing() && app.pause_stage == 2) line = L"Waiting for the keyboard to reconnect…";
+        if ((installing() || radio_installing()) && app.pause_stage == 2) line = L"Waiting for the keyboard to reconnect…";
         else if (staging()) line = L"Transferring over Bluetooth. Keep this BT slot selected.";
         else if (app.close_after_ble) line = L"Finishing the Bluetooth request before closing…";
         else if (app.action == BluetoothAction::Test) line = L"Testing the link… Keep the keyboard connected.";
@@ -615,11 +636,11 @@ void paint_bluetooth(HDC dc) {
         icon(g, Icon::Bluetooth, S(kMargin+28), S(top+23), S(24), p.accent);
     }
     std::wstring note = app.stage_note.empty()
-        ? L"Install keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" over Bluetooth. USB setup required once."
+        ? L"Update the keyboard first, then the radio."
         : app.stage_note;
-    if (app.dfu.count && !flashing()) note = L"Install " + widen(K1_SETUP_VERSION) + L" and enroll this PC for Bluetooth updates.";
-    text(dc, app.mid, p.text, L"Wireless keyboard update", area(kMargin+74, top+74, right-356, top+99), left_text);
-    text(dc, app.small, p.ink(app.dfu.count && !flashing() ? Tone::Quiet : app.stage_tone), note, area(kMargin+74, top+99, right-356, top+122), left_text);
+    if (app.dfu.count && !flashing()) note = L"Install " + widen(K1_SETUP_VERSION) + L" and enroll this PC.";
+    text(dc, app.mid, p.text, L"Wireless updates", area(kMargin+74, top+74, right-488, top+99), left_text);
+    text(dc, app.small, p.ink(app.dfu.count && !flashing() ? Tone::Quiet : app.stage_tone), note, area(kMargin+74, top+99, right-488, top+122), left_text);
     text(dc, app.mid, p.text, L"Bluetooth", area(kMargin+74, top+9, right-404, top+34), left_text);
     text(dc, app.small, p.ink(tone), line, area(kMargin+74, top+34, right-404, top+58), left_text);
 }
@@ -724,7 +745,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
     UINT id = di->CtlID;
     bool theme = id == ID_LIGHT || id == ID_DARK;
     bool selected = theme && ((id == ID_DARK) == app.dark_mode_on);
-    bool primary = id == ID_INSTALL || id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
+    bool primary = id == ID_INSTALL || id == ID_RADIO_BT || id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
     bool disabled = di->itemState & ODS_DISABLED, pressed = di->itemState & ODS_SELECTED;
     bool hot = !disabled && GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0;
     bool focus = (di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT);
@@ -757,7 +778,8 @@ void draw_button(const DRAWITEMSTRUCT *di) {
             box.left = S(48);
             if (hot) ink = p.accent;
         } else {
-            Icon symbol = (id == ID_INSTALL && installing()) ? Icon::Clock : Icon::Upload;
+            Icon symbol = ((id == ID_INSTALL && installing()) || (id == ID_RADIO_BT && radio_installing())) ? Icon::Clock :
+                          id == ID_RADIO_BT ? Icon::Radio : Icon::Upload;
             if (primary) {
                 COLORREF fill = disabled ? p.track : pressed ? p.down : hot ? p.hot : p.action;
                 round_rect(g, inner, S(10), fill);
@@ -822,8 +844,9 @@ void layout_children() {
     place(app.ble, area(right-370, kBleTop+14, right-226, kBleTop+56));
     place(app.rgb_off, area(right-216, kBleTop+14, right-112, kBleTop+56));
     place(app.rgb_on, area(right-104, kBleTop+14, right, kBleTop+56));
-    place(app.stage_button, area(right-333, kBleTop+79, right-191, kBleTop+121));
-    place(app.install, area(right-181, kBleTop+79, right, kBleTop+121));
+    place(app.stage_button, area(right-460, kBleTop+79, right-330, kBleTop+121));
+    place(app.install, area(right-320, kBleTop+79, right-150, kBleTop+121));
+    place(app.radio_bt, area(right-140, kBleTop+79, right, kBleTop+121));
     place(app.log, area(kMargin+20, kLogTop+53, kWidth-kMargin-20, kLogBottom-8));
     SendMessageW(app.log, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(0, S(4)));
     update_log_scrollbar();
@@ -836,17 +859,19 @@ void refresh() {
     EnableWindow(app.flash_radio, radio_flash_ready());
     EnableWindow(app.keep, !busy() || app.job == JOB_PROBE);
     EnableWindow(app.rescan, !flashing() && app.job != JOB_BLE);
-    bool test = staging() && !installing();
-    bool in_b = app.last_bt_slot == 'B' || (app.probed && app.probe_ok && app.probe.boot_slot == 'B');
+    bool test = staging() && app.action == BluetoothAction::Stage;
     SetWindowTextW(app.stage_button, test ? L"Pause test" : app.resume_stage ? L"Resume test" : L"Stage test");
-    EnableWindow(app.stage_button, test ? !app.pause_stage : app.bundle.ok && bluetooth_ready() && !in_b);
+    EnableWindow(app.stage_button, test ? !app.pause_stage : app.bundle.ok && bluetooth_ready());
+    SetWindowTextW(app.radio_bt, radio_installing() ? (app.pause_stage == 2 ? L"Installing…" : L"Pause") :
+                                 app.resume_radio ? L"Resume" : L"Radio via BT");
+    EnableWindow(app.radio_bt, radio_installing() ? !app.pause_stage : app.bundle.ok && bluetooth_ready());
     SetWindowTextW(app.install, app.dfu.count ? L"Set up via USB" : installing() ? (app.pause_stage == 2 ? L"Restarting…" : L"Pause update") :
-                                app.resume_install ? L"Resume update" : L"Update via BT");
+                                app.resume_install ? L"Resume update" : L"Keyboard via BT");
     EnableWindow(app.install, app.dfu.count ? keyboard_flash_ready() :
                               installing() ? !app.pause_stage : app.bundle.ok && bluetooth_ready());
     for (HWND w : {app.ble, app.rgb_off, app.rgb_on}) EnableWindow(w, bluetooth_ready());
     InvalidateRect(app.window, nullptr, FALSE);
-    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button, app.install}) InvalidateRect(w, nullptr, FALSE);
+    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button, app.install, app.radio_bt}) InvalidateRect(w, nullptr, FALSE);
 }
 
 void append_log(const std::wstring &line) {
@@ -944,7 +969,7 @@ DWORD WINAPI worker_main(void *param) {
                 logger.write(K1_LOG_INFO, "USB check unavailable. Use BT mode with a data cable and maintenance protocol 2.");
             }
         }
-        k1_stage_job stage = {app.bundle.radio, app.bundle.radio_size, w, stage_pause_requested, stage_progress};
+        k1_stage_job stage = {app.bundle.packed, app.bundle.packed_size, w, stage_pause_requested, stage_progress};
         if (w->action == BluetoothAction::Install) {
             stage.image = app.bundle.wireless;
             stage.size = app.bundle.wireless_size;
@@ -954,6 +979,7 @@ DWORD WINAPI worker_main(void *param) {
         w->hid.close();
         const char *label = w->action == BluetoothAction::Test ? "Link test: " :
                             w->action == BluetoothAction::Stage ? "Stage test: " :
+                            w->action == BluetoothAction::Radio ? "Wireless radio: " :
                             w->action == BluetoothAction::Install ? "Wireless update: " : "RGB: ";
         logger.write(K1_LOG_INFO, label + result->message);
         if (!PostMessageW(w->window, WM_APP_BLE_DONE, 0, (LPARAM)result)) delete result;
@@ -1117,8 +1143,8 @@ void on_done(DoneResult *r) {
             app.last_keyboard_version = app.setup ? K1_SETUP_VERSION : K1_BUNDLE_KB_VERSION;
             set_status(L"Keyboard " + widen(app.last_keyboard_version) + L" written and verified · keyboard restarting", Tone::Success, 1000);
             logger.write(K1_LOG_INFO, "Keyboard firmware " + app.last_keyboard_version + " installed");
-            app.stage_note = app.setup ? L"USB setup complete. Select BT, then choose Update via BT."
-                                       : L"To enable wireless updates, enter DFU and select Set up via USB.";
+            app.stage_note = app.setup ? L"Setup complete. Choose Radio via BT."
+                                       : L"Enter DFU to set up wireless updates.";
             app.stage_tone = Tone::Info;
         } else {
             set_status(L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" installed and running", Tone::Success, 1000);
@@ -1161,7 +1187,7 @@ void on_progress(int stage, uint32_t done, uint32_t total) {
 void theme_caption(HWND hwnd);
 #include "dialogs.inc"
 
-void stage_action(bool install = false) {
+void stage_action(BluetoothAction action = BluetoothAction::Stage) {
     if (app.preview) return;
     if (staging()) {
         if (InterlockedCompareExchange(&app.pause_stage, 1, 0) != 0) return;
@@ -1171,17 +1197,19 @@ void stage_action(bool install = false) {
     }
     if (!bluetooth_ready() || !app.bundle.ok || app.stage_dialog) return;
     app.stage_dialog = true;
-    bool accepted = install ? dialogs::confirm_install() : dialogs::confirm_stage();
+    bool install = action == BluetoothAction::Install;
+    bool radio = action == BluetoothAction::Radio;
+    bool accepted = install ? dialogs::confirm_install() : radio ? dialogs::confirm_wireless_radio() : dialogs::confirm_stage();
     app.stage_dialog = false;
     if (!accepted || !bluetooth_ready()) return;
     InterlockedExchange(&app.pause_stage, 0);
-    if (install) app.last_bt_slot = 0;
-    app.action = install ? BluetoothAction::Install : BluetoothAction::Stage;
+    if (install || radio) app.last_bt_slot = 0;
+    app.action = action;
     app.last_ble = {};
     app.stage_tone = Tone::Info;
     app.stage_receiving = false;
-    app.stage_note = install ? L"Checking the running keyboard and signing key…" : L"Checking the paired keyboard and signed test image…";
-    set_status(install ? L"Checking installed version" : L"Starting staging test", Tone::Info, 0);
+    app.stage_note = L"Checking the keyboard and signing key…";
+    set_status(install || radio ? L"Checking installed version" : L"Starting staging test", Tone::Info, 0);
     start_job(JOB_BLE);
 }
 
@@ -1192,7 +1220,7 @@ void flash_keyboard(bool setup = false) {
     app.stage_dialog = false;
     if (!accepted || app.preview || !keyboard_flash_ready()) return;
     app.setup = setup;
-    app.resume_install = app.resume_stage = false;
+    app.resume_radio = app.resume_install = app.resume_stage = false;
     app.stage_tone = Tone::Info;
     app.stage_note = setup ? L"Enrolling this Windows account. Keep USB connected." : L"USB installation in progress.";
     logger.write(K1_LOG_INFO, std::string("Flashing keyboard firmware ") + (setup ? K1_SETUP_VERSION : K1_BUNDLE_KB_VERSION)
@@ -1307,7 +1335,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.rgb_off = make_button(hwnd, ID_RGB_OFF, L"RGB off");
             app.rgb_on = make_button(hwnd, ID_RGB_ON, L"RGB on");
             app.stage_button = make_button(hwnd, ID_STAGE, L"Stage test");
-            app.install = make_button(hwnd, ID_INSTALL, L"Update via BT");
+            app.install = make_button(hwnd, ID_INSTALL, L"Keyboard via BT");
+            app.radio_bt = make_button(hwnd, ID_RADIO_BT, L"Radio via BT");
             app.log = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                                       0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_LOG, GetModuleHandleW(nullptr), nullptr);
             apply_theme();
@@ -1348,9 +1377,14 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (app.job != JOB_BLE || app.preview || !lp) return E_ACCESSDENIED;
             return open_ble_on_ui(lp);
         case WM_APP_RESTART:
-            if (installing()) {
+            if (radio_installing()) {
                 app.stage_receiving = false;
-                app.stage_note = L"Keep this BT slot selected. The keyboard will restart.";
+                app.stage_note = L"Keep power on. Bluetooth is offline.";
+                set_status(L"Installing radio · waiting for reconnection", Tone::Info, -1);
+                refresh();
+            } else if (installing()) {
+                app.stage_receiving = false;
+                app.stage_note = L"Keep this BT slot selected during restart.";
                 set_status(L"Reconnecting and checking the running version", Tone::Info, 995);
                 refresh();
             }
@@ -1362,8 +1396,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 set_status(label, Tone::Info, (int)(wp*990/lp));
                 if (!app.pause_stage && !app.stage_receiving) {
                     app.stage_receiving = true;
-                    app.stage_note = installing() ? L"Writing verified pages to Slot B. Slot A stays available."
-                                                  : L"Only the test area is used. No installation or reboot.";
+                    app.stage_note = installing() ? L"Writing verified pages to Slot B." :
+                                     radio_installing() ? L"Sending radio firmware to the keyboard." :
+                                                          L"Test only. No installation or reboot.";
                     refresh();
                 }
             }
@@ -1374,16 +1409,18 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 app.stage_note = widen(result->message);
                 bool paused = app.pause_stage && result->message.find("Paused.") == 0;
                 bool resume = !result->ble_ok && (paused || app.stage_receiving) && app.pause_stage != 2;
-                app.resume_stage = !installing() && resume;
+                app.resume_stage = app.action == BluetoothAction::Stage && resume;
+                app.resume_radio = radio_installing() && resume;
                 app.resume_install = installing() && resume;
-                if (installing()) {
+                if (result->ble_ok || installing() || radio_installing()) {
                     app.last_bt_slot = result->confirmed_slot;
+                    app.last_bt_radio = result->radio;
                     app.probed_path.clear();
                     app.radio_reread = true;
                 }
                 app.stage_tone = result->ble_ok ? Tone::Success : paused ? Tone::Warning : Tone::Error;
-                set_status(result->ble_ok ? (installing() ? L"Running version verified over Bluetooth" : L"Signature and SHA-256 verified") :
-                           paused ? L"Transfer paused" : installing() ? L"Update unconfirmed · see Activity" : L"Staging incomplete",
+                set_status(result->ble_ok ? (radio_installing() ? L"Radio version verified over Bluetooth" : installing() ? L"Running version verified over Bluetooth" : L"Signature and SHA-256 verified") :
+                           paused ? L"Transfer paused" : (installing() || radio_installing()) ? L"Update unconfirmed · see Activity" : L"Staging incomplete",
                            app.stage_tone, result->ble_ok ? 1000 : app.permille);
             } else app.last_ble = *result;
             delete result;
@@ -1400,10 +1437,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wp)) {
-                case ID_STAGE: if (!installing()) stage_action(); break;
+                case ID_STAGE: if (!staging() || app.action == BluetoothAction::Stage) stage_action(); break;
+                case ID_RADIO_BT: if (!staging() || radio_installing()) stage_action(BluetoothAction::Radio); break;
                 case ID_INSTALL:
                     if (app.dfu.count) flash_keyboard(true);
-                    else if (!staging() || installing()) stage_action(true);
+                    else if (!staging() || installing()) stage_action(BluetoothAction::Install);
                     break;
                 case ID_RGB_OFF:
                 case ID_RGB_ON:
@@ -1457,7 +1495,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:
             if (app.job == JOB_BLE && !app.preview) {
                 if (staging()) stage_action();
-                if (installing() && app.pause_stage == 2) { dialogs::busy_notice(); return 0; }
+                if ((installing() || radio_installing()) && app.pause_stage == 2) { dialogs::busy_notice(); return 0; }
                 app.close_after_ble = true;
                 refresh();
                 return 0;

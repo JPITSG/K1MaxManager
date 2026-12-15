@@ -1,5 +1,21 @@
 # Validation record
 
+[Phase 6 wireless radio installation](wireless-radio.md), 2026-12-15 — **62 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The 0.3.1 radio differs from 0.3.0 at three version digits and four CRC bytes. The TC32 interpreter exercised the indexed 0.3.0 receive and verification instructions with the 0.3.1 payload. All 6,225 block acknowledgements and retries at blocks 1, 256 and 257 matched, followed by a successful 0x65 result. Flash peripherals were modeled. The separate sender and installer tests checked signatures, low power, malformed records, pause and resume, forbidden activation after a dry run, previous-block duplicates, wrong CRC, lost replies, verification refusal, activation and failed reconnection.
+
+A local migration simulation used the previous 0.0.6 B image and 0.0.5 A template with a disposable signing key. The sender returned to A and replaced B with 0.0.7 despite dropped writes. A second run joined the Windows transfer core, emulated TC32 Bluetooth and SPI handlers, compiled STM32 driver, installer and modeled radio flash. It completed 4,794 Bluetooth writes with deliberate losses, one activation, two SPI version queries and final CRC zero. A late radio reset initially failed to reconnect after the keyboard's startup interval. The regression now checks one return to the remembered host through the board callbacks. The C# self-test and 140 Wine preview checks passed across 35 simulated states, two themes and two DPI settings.
+
+**No physical device was flashed.** Native Windows behavior during the outage, flash timing, battery use, physical activation, reconnection and recovery from actual radio failure remain unverified. The STM32 fallback protects keyboard firmware only.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB setup and recovery template | 0.0.7 | 112,216 | `34f4b80462a46f4b09dbe7d07b1735bfe736929804943dfb52f8bfe673f91cac` |
+| Keyboard wireless application | 0.0.7 | 79,432 | `5b68e9c4e4793c3c2ba1036fd6dcf1f14bebcd9bb41c82874dc36c93f585a107` |
+| Radio | 0.3.1 | 99,588 | `af241cc6cec188fc3cd4654143c0215a7221191c2086a940b8e13ba6d6e62e5d` |
+| Compressed radio package | 0.3.1 | 68,974 | `47c9f41943c458c3324b808c68354bd9f6716a0a38f6b3f22dd84bb1c5668473` |
+| K1MaxUpdater.exe | 0.0.7 + 0.3.1 | 1,366,528 | `f710f6ce041d015b6f9b5583a0eaeebc2ba078a5c84f9299246e2664628e5fd8` |
+
+Phase 5 hardware result, 2026-12-15 — The user confirmed the keyboard upgraded to 0.0.6 over Bluetooth. This establishes physical wireless keyboard installation. The radio upgrade is a separate test.
+
 [Phase 5 wireless keyboard release](wireless-keyboard.md), 2026-12-15 — **60 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The setup build matches the earlier 0.0.5 binary byte for byte. The end-to-end test provisioned that template with an ephemeral public key, replaced the Phase 3 radio copy with the actual 0.0.6 B link, checked signatures and readback, exercised trial confirmation in ARM emulation and checked the running hash over the modeled transport. The test rejected a matching version with a bad digest. Tests of a subsequent B-to-A update used simulated higher generation metadata.
 
 A local combined run joined the portable Windows sender to the TC32 ATT and SPI handlers, the compiled STM32 driver and receiver, the production boot selector and simulated flash. With every 151st write dropped, it took 5,238 frames to transfer and verify the 76,020-byte alternate application and confirm B. Wine passed 31 simulated states in each theme at 96 and 192 DPI, including USB setup, transfer, restart, verification and rollback. The C# reference self-test passed. The host used a temporary OpenSSL signing provider. **No hardware was flashed.** Native Windows CNG key creation and signing, real sector erase timing, physical watchdog and reset behavior, Bluetooth reconnection and the running digest check still need physical testing.

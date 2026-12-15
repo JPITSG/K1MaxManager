@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Phase 5 sender. A transport ACK is never proof of a successful install.
 #include "k1_ota.h"
-#include "../../firmware/k1max_ansi_rgb/app/ota.h"
+#include "../../firmware/k1max_ansi_rgb/app/radio_install.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -14,6 +14,7 @@ static const char unknown[] = "Restart unconfirmed. Reconnect and check again.";
 
 static const char *reason(unsigned status) {
     switch (status) {
+        case OTA_RF_POWER: return "Charge to at least 60% or connect USB power and retry.";
         case OTA_NO_KEY: case OTA_BAD_KEY: return no_key;
         case OTA_OLD: return "A newer or identical version is already installed.";
         case OTA_ROLLBACK: return rollback;
@@ -33,6 +34,8 @@ typedef struct {
     const k1_ble_io *io;
     const k1_ota_job *job;
     uint8_t id[4];
+    bool radio, dry_run;
+    const uint8_t *alternate;
     ota_metadata meta;
 } sender;
 
@@ -45,6 +48,11 @@ static bool sign_image(sender *s, unsigned base) {
     ota_metadata *m = &s->meta;
     k1_candidate h = {"K1SLOT4", 0x3434, 0x0A10, K1_ALTERNATE, (uint32_t)t->size,
                       s->job->generation, base, 1, {0}};
+    if (s->radio) {
+        memcpy(h.tag,s->dry_run ? "K1RAD6T" : "K1RAD6I",8);
+        h.link=0;
+        h.version=31;
+    }
     k1_sha256(t->image, t->size, h.hash);
     memcpy(m->ticket, &h, sizeof(h));
     if (!s->job->sign(s->job->session, m->ticket, m->ticket+64)) return false;
@@ -112,7 +120,8 @@ static int info(sender *s, unsigned *version) {
 
 static const char *confirm_running(sender *s, int slot) {
     uint8_t expected[32], actual[32];
-    if (slot == OTA_B) k1_sha256(s->job->transfer.image, s->job->transfer.size, expected);
+    if (slot == OTA_B && s->alternate) memcpy(expected,s->alternate,32);
+    else if (slot == OTA_B) k1_sha256(s->job->transfer.image, s->job->transfer.size, expected);
     else memcpy(expected,s->job->factory_hash,32);
     for (unsigned i=0; i<16; ++i) {
         unsigned word = 0;
@@ -129,7 +138,7 @@ static const char *confirm_running(sender *s, int slot) {
 static const char *upload(sender *s, bool leaving) {
     const k1_stage_job *job = &s->job->transfer;
     unsigned next = 0;
-    int status = query(s, OTA_BEGIN, &next);
+    int status = query(s, s->radio ? RF_BEGIN : OTA_BEGIN, &next);
     if (status <= 0) return no_reply;
     if (status != OTA_NEXT || next != OTA_FIRST) return reason(status);
     unsigned end = ota_end((unsigned)job->size), sent = next, stalled = 0;
@@ -170,7 +179,8 @@ static const char *upload(sender *s, bool leaving) {
             job->progress(job->ctx, bytes, (unsigned)job->size);
         }
     }
-    log_line(s,"BLE: verifying the complete image and signature from slot B.");
+    log_line(s,s->radio ? "STM32: checking decompressed radio SHA-256 and CRC." :
+                         "BLE: verifying the complete image and signature from slot B.");
     for (unsigned i=0; i<12; ++i) {
         if (job->pause(job->ctx)) return paused;
         if (!send_frame(s, OTA_VERIFY)) return interrupted;
@@ -215,7 +225,7 @@ static const char *restart(sender *s, bool leaving, unsigned expected) {
 }
 
 const char *k1_ble_install(const k1_ble_io *io, const char *radio, const uint8_t nonce[4], const k1_ota_job *job) {
-    if (strcmp(radio, "0.3.0")) return "Wireless updates require radio 0.3.0.";
+    if (strcmp(radio,"0.3.0") && strcmp(radio,"0.3.1")) return "Wireless updates require radio 0.3.0 or 0.3.1.";
     if (!job || !job->factory_hash || !job->confirmed_slot || !job->transfer.image || job->transfer.size <= 1024 || job->transfer.size > K1_SLOT_SIZE ||
         !job->generation || job->generation > 9999) return "Invalid wireless keyboard image.";
     *job->confirmed_slot = 0;
@@ -241,4 +251,88 @@ const char *k1_ble_install(const k1_ble_io *io, const char *radio, const uint8_t
     }
     const char *error = upload(&s,false);
     return error ? error : restart(&s,false,job->generation);
+}
+
+static const char *radio_result(unsigned result) {
+    switch (result) {
+        case RF_OK: return NULL;
+        case RF_MODEL: return "Radio model or source version mismatch. No update started.";
+        case RF_PROTOCOL: return "Radio setup failed. Activation was not requested.";
+        case RF_TRANSFER: return "Radio block or CRC failed. Activation was not requested.";
+        case RF_VERIFY: return "Radio rejected verification. Activation was not requested.";
+        case RF_ACTIVATE: return "Activation reply missing. Check the radio version.";
+        case RF_VERSION: return "Radio startup version unconfirmed. Check via USB.";
+        case RF_POWER: return "Power check failed. Charge before retrying.";
+        case RF_CORRUPT: return "Radio package did not verify. No update started.";
+        case RF_TIMEOUT: return "Radio maintenance timed out. Check via USB.";
+        default: return "Radio operation unconfirmed. Check the installed version.";
+    }
+}
+
+const char *k1_ble_radio(const k1_ble_io *io,const char *radio,const uint8_t nonce[4],const k1_ota_job *job,
+                         const uint8_t alternate_hash[32],bool dry_run,bool (*newest)(void *ctx)) {
+    if (strcmp(radio,"0.3.0") && strcmp(radio,"0.3.1")) return "Radio 0.3.0 is required first.";
+    if (!job || !job->transfer.image || job->transfer.size<=RF_FLASH || job->transfer.size>RF_FLASH+RF_RAM ||
+        !alternate_hash || !job->factory_hash || !job->confirmed_slot || !newest) return "Invalid radio package.";
+    *job->confirmed_slot=0;
+    sender s={.io=io,.job=job,.radio=true,.dry_run=dry_run,.alternate=alternate_hash};
+    memcpy(s.id,nonce,4);
+    unsigned current=0;
+    int slot=info(&s,&current);
+    if ((slot!=OTA_A && slot!=OTA_B) || current!=job->generation)
+        return "Install the bundled keyboard via BT first.";
+    const char *error=confirm_running(&s,slot);
+    if (error) return error;
+    if (!dry_run && !strcmp(radio,"0.3.1")) {
+        log_line(&s,"Radio 0.3.1 is already running. No installation requested.");
+        return NULL;
+    }
+    unsigned base;
+    int status=query(&s,OTA_BASE,&base);
+    if (status!=OTA_BASE_OK) return status>0 ? reason(status) : no_reply;
+    if (!sign_image(&s,30)) return "Cannot sign the radio transfer with the enrolled Windows key.";
+    error=upload(&s,false);
+    if (error || dry_run) return error;
+    if (!job->activate(job->transfer.ctx)) return paused;
+    log_line(&s,"Radio verified in keyboard storage. Bluetooth will go offline during local installation.");
+    uint8_t activation[4];
+    memcpy(activation,s.id,4);
+    for (unsigned attempt=0;attempt<4;++attempt) {
+        if (!send_frame(&s,RF_APPLY)) break;
+        io->sleep_ms(io->ctx,150);
+        unsigned cursor;
+        int ack=receive(&s,&cursor);
+        if (ack<0 || ack==OTA_RF_START) break;
+        if (ack && ack!=OTA_CHECKED) return reason(ack);
+    }
+    // Never automatically replay the installation. Reopen the same device
+    // and check the actual revision, local SPI result and keyboard identity.
+    io->sleep_ms(io->ctx,25000);
+    for (unsigned attempt=0;attempt<72;++attempt) {
+        if (attempt) io->sleep_ms(io->ctx,3000);
+        if (!job->reconnect(job->session)) continue;
+        unsigned blocks=0;
+        int result=query(&s,RF_STATUS,&blocks);
+        if (result<OTA_RF_REPLY) continue;
+        // A fresh challenge was answered. Bind the report to this installation.
+        memcpy(s.id,activation,4);
+        int check=0;
+        for (unsigned n=0;n<6 && check<OTA_RF_REPLY;++n) {
+            if (!send_frame(&s,RF_TOKEN)) break;
+            io->sleep_ms(io->ctx,150);
+            check=receive(&s,&blocks);
+        }
+        if (check!=result || result==OTA_RF_REPLY+RF_IDLE) return "Missing radio update receipt. Check via USB.";
+        char line[120];
+        snprintf(line,sizeof(line),"STM32: radio install result %d, %u blocks acknowledged.",result-OTA_RF_REPLY,blocks);
+        log_line(&s,line);
+        error=radio_result(result-OTA_RF_REPLY);
+        if (error) return error;
+        if (blocks!=(99588+15)/16 || !newest(job->session))
+            return "Radio version or block count unconfirmed. Check via USB.";
+        unsigned version=0;
+        if (info(&s,&version)!=slot || version!=current) return "Keyboard changed during radio update.";
+        return confirm_running(&s,slot);
+    }
+    return "No Bluetooth reconnection. Keep power on and check via USB.";
 }

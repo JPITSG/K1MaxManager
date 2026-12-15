@@ -16,3 +16,13 @@ bool ota_erase(void) { assert(false); return false; }
 bool ota_retire(void) { assert(false); return false; }
 bool ota_restarting(void) { return false; }
 void ota_schedule_restart(void) { assert(false); }
+
+bool rf_power_ok(void) { return stage_power_ok(); }
+bool rf_program(unsigned offset,const uint8_t *data,unsigned length) {
+    (void)offset; (void)data; (void)length;
+    assert(false);
+    return false;
+}
+
+// Standalone SPI tests omit pairing.c. Boot tests link its real callback.
+__attribute__((weak)) void k1_radio_update_ended(void) {}

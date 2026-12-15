@@ -13,19 +13,23 @@ The keyboard and radio cards show installed and bundled versions side by side. E
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
-## Wireless keyboard update
+## Wireless keyboard and radio updates
 
-See [Phase 5 setup, transfer and recovery](wireless-keyboard.md) before the first installation. With **radio 0.3.0** already installed, enter physical DFU, leave **Keep settings** on and select **Set up via USB** in the wireless row. This installs keyboard 0.0.5 in Slot A and enrolls a signing key for your Windows account. After restart, select this PC's BT slot, unplug USB and choose **Update via BT**. Wait for **Keyboard 0.0.6 verified in Slot B.** The app displays the last verified Bluetooth result while USB is disconnected.
+See [Phase 6 installation and failure handling](wireless-radio.md) before the first update. The two Bluetooth actions use the account enrolled during USB setup. Keep the same PC and BT slot selected. Use at least 60% battery or stable USB power for the radio.
 
-**Flash keyboard** installs 0.0.6 directly over USB and replaces the wireless enrollment. Use this for wired recovery. **Stage test** sends only a diagnostic radio copy.
+1. With the Phase 5 keyboard and radio 0.3.0, choose **Keyboard via BT**. Expect several restarts as the keyboard returns to A and installs 0.0.7 in B. Wait for the running version, slot and SHA-256 check.
+2. Run **Stage test** to check delivery of the compressed radio copy without installation.
+3. Choose **Radio via BT**. Keep power on while the radio is offline. Wait for **Radio 0.3.1 verified over Bluetooth.** The app displays the most recent Bluetooth checks when USB is disconnected.
+
+New enrollments use **Set up via USB** to install 0.0.7 directly in Slot A. **Flash keyboard** installs 0.0.7 as wired recovery and replaces enrollment. **Flash radio** is the separate USB radio update.
 
 ## Wireless staging test
 
-The test requires free or matching staging space on the primary application (keyboard 0.0.3 or later) with **radio 0.3.0**. Select this PC’s BT slot. **Stage test** transfers a signed copy of radio 0.3.0 into reserved keyboard flash and checks it without installing or rebooting. **Pause test** and **Resume test** exercise recovery from verified pages. See the [Phase 3 test instructions and limits](wireless-staging.md).
+The Phase 6 test uses the same package and memory layout as the radio installation with a distinct signed test ticket. It requires the current enrolled keyboard. **Pause test** and **Resume test** recheck saved pages. After a power cycle the portion in RAM must be resent. See [the original Phase 3 procedure](wireless-staging.md) for historical details.
 
 ## Bluetooth RGB
 
-For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.0.6** and **radio 0.3.0**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
+For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.0.7** and **radio 0.3.1**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
 Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. Repeating On renews the lighting timeout. Repeating Off leaves the base lighting disabled. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 
@@ -55,6 +59,8 @@ Before writing, the updater requires exactly one bootloader, a DfuSe (DFU 1.1a) 
 
 ## Radio (LKBT51)
 
+These steps cover wired installation. For Bluetooth use [Radio via BT](wireless-radio.md).
+
 1. Flash the keyboard first if it shows **Update available**. Radio flashing needs keyboard firmware with maintenance protocol 2 (this project's builds since 2026-09-08).
 2. Set the mode switch to **BT** and keep the USB cable connected.
 3. **Flash radio**. The transfer takes about two minutes; do not type, switch modes or unplug.
@@ -81,10 +87,10 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed` and `rollback`.
+On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok` and `rferror`.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 
 ## Verification status
 
-The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user also confirmed RGB, staging and the Phase 4 wired test. The Phase 5 setup and wireless installation still need physical testing. The radio protocol itself is the one previously verified with the C# updater.
+The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user also confirmed RGB, staging and the Phase 4 wired test. The user confirmed the Phase 5 update to 0.0.6 over Bluetooth. Phase 6 physical testing is pending. The radio protocol itself is the one previously verified with the C# updater.

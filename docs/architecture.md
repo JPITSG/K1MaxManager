@@ -8,6 +8,7 @@
 - `boot/` implements the [recovery loader](recovery-loader.md), trial markers and confirmation. `scripts/boot.py` combines the loader and primary application. `ld/STM32F401xC.ld` and `ld/K1_ALT.ld` select the vector addresses for two links of the same application through `ld/k1_application.ld`, adapted from the pinned ChibiOS common F4 script.
 - `app/stage.c` verifies the signed Phase 3 test object. Its [wireless staging](wireless-staging.md) backend in `runtime/stage_flash.c` programs sector 5 only while running from slot A. The loader and test share the SHA-256 and RSA verification routines. They have separate authorization policies.
 - `app/ota.c` implements [wireless keyboard updates](wireless-keyboard.md). It checks signed metadata and page contents, then commands the fixed sector 5 backend. Slot B can retire itself for a newer signed update after verifying A. The loader independently verifies committed candidates. The Windows sender lives in `updater/core/k1_ota.c` and Windows key storage in `updater/win/owner.cpp`.
+- `scripts/pack_radio.py` prepares independent compressed records. `app/radio_install.c` reads from the last 47 KiB of sector 5 and a 21 KiB RAM buffer, verifies the complete package, then performs an indexed update through the exclusive SPI callbacks in `runtime/lkbt51.c`. The application linker and flash writer check the cache boundary. `app/pairing.c` reconnects after maintenance.
 - `app/remote_rgb.c` handles explicit Bluetooth on/off requests with the existing QMK renderer and power policy.
 - `app/lighting.c`, `hints.c`, `power.c`: user controls, presentation, and the overlay/power decision.
 - `app/pairing.c`, `pairing_state.h`: radio parameters and explicit held-key pairing state.
@@ -54,7 +55,7 @@ Battery request timing uses wrap-safe MCU ticks and runs only in an eligible wir
 
 The [Bluetooth link test](bluetooth-link.md) is a separate, user-initiated worker job. `updater/win/bluetooth.cpp` handles Windows Runtime discovery and GATT I/O. `updater/core/k1_ble.c` checks the target identity, compares both round trips and restores the original value. `k1_bridge_check_ble` independently reads the value via the existing raw HID bridge when eligible. A test and a flash cannot run together.
 
-The [Bluetooth RGB buttons](bluetooth-link.md#phase-2-on-a-keyboard) share the pairing and identity checks with the link test and select a separate encrypted value. The radio reuses its SPI notification and the STM32 confirms the applied state. Only the link test can open a USB observer. Keyboard updates reuse that encrypted channel and check the running link after restart. Radio installation remains wired.
+The [Bluetooth RGB buttons](bluetooth-link.md#phase-2-on-a-keyboard) share the pairing and identity checks with the link test and select a separate encrypted value. The radio reuses its SPI notification and the STM32 confirms the applied state. Only the link test can open a USB observer. Keyboard updates reuse that encrypted channel and check the running link after restart. The signed [radio update](wireless-radio.md) uses this channel for delivery and verification. The keyboard installs the image locally while Bluetooth is down.
 
 ## Future changes
 

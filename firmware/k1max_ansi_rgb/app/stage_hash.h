@@ -42,12 +42,15 @@ static void sha_block(uint32_t h[8], const uint8_t *p) {
     for (int i = 0; i < 8; ++i) h[i] += s[i];
 }
 
-static void stage_sha256(const uint8_t *data, size_t length, uint8_t digest[32]) {
+static void sha_init(uint32_t state[8]) {
     uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    memcpy(state, h, sizeof(h));
+}
+
+static void sha_finish(uint32_t h[8], const uint8_t *last, size_t length, uint8_t digest[32]) {
     uint8_t tail[128] = {0};
-    size_t full = length & ~(size_t)63, rest = length - full;
-    for (size_t i = 0; i < full; i += 64) sha_block(h, data + i);
-    if (rest) memcpy(tail, data + full, rest);
+    size_t rest = length & 63;
+    if (rest) memcpy(tail, last, rest);
     tail[rest] = 0x80;
     size_t blocks = rest < 56 ? 1 : 2;
     uint64_t bits = (uint64_t)length * 8;
@@ -59,4 +62,12 @@ static void stage_sha256(const uint8_t *data, size_t length, uint8_t digest[32])
         digest[i * 4 + 2] = (uint8_t)(h[i] >> 8);
         digest[i * 4 + 3] = (uint8_t)h[i];
     }
+}
+
+static inline void stage_sha256(const uint8_t *data, size_t length, uint8_t digest[32]) {
+    uint32_t h[8];
+    sha_init(h);
+    size_t full = length & ~(size_t)63;
+    for (size_t i = 0; i < full; i += 64) sha_block(h, data+i);
+    sha_finish(h, data+full, length, digest);
 }

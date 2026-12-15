@@ -91,3 +91,4 @@ INCLUDE rules.ld
 ASSERT(__vectors_base__ == __app_base__, "Vector address mismatch")
 ASSERT(__app_base__ == 0x08008000 || __app_base__ == 0x08020400, "Unknown slot")
 ASSERT(__flash2_free__ <= __app_base__ + 96k, "Application overflow")
+ASSERT(__flash2_free__ <= 0x08034400, "Slot B overlaps the radio cache")

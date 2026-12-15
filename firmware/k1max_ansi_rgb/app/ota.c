@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Phase 5. All linked application bytes and every page are authenticated
 // before programming. The loader independently checks the committed record.
-#include "ota.h"
+#include "radio_install.h"
 #include "stage_hash.h"
 #include "rsa_verify.h"
 
@@ -14,7 +14,7 @@ static struct {
     uint8_t id[4], page[STAGE_PAGE];
     uint32_t length;
     uint16_t next;
-    bool active, checked, leaving;
+    bool active, checked, leaving, radio;
 } update;
 
 void ota_disconnect(void) { update.active = false; }
@@ -54,16 +54,39 @@ static unsigned prepare(const ota_device *dev) {
     const uint8_t *slot = dev->slot;
     k1_candidate h;
     memcpy(&h, m->ticket, sizeof(h));
-    if (memcmp(h.tag, "K1SLOT4", 8) || h.vid != 0x3434 || h.pid != 0x0A10 ||
-        h.link != K1_ALTERNATE || h.format != 1 || h.base_version != dev->policy->version ||
-        h.length <= 1024 || h.length > K1_SLOT_SIZE || h.version > 9999) return STAGE_TARGET;
-    if (h.version <= dev->generation || h.version <= h.base_version) return OTA_OLD;
+    if (h.vid != 0x3434 || h.pid != 0x0A10 || h.format != 1) return STAGE_TARGET;
+    if (update.radio) {
+        if ((memcmp(h.tag,"K1RAD6I",8) && memcmp(h.tag,"K1RAD6T",8)) ||
+            h.link || h.base_version!=30 || h.version!=31 ||
+            h.length<=RF_FLASH || h.length>RF_FLASH+RF_RAM) return STAGE_TARGET;
+    } else {
+        if (memcmp(h.tag, "K1SLOT4", 8) || h.link != K1_ALTERNATE || h.base_version != dev->policy->version ||
+            h.length <= 1024 || h.length > K1_SLOT_SIZE || h.version > 9999) return STAGE_TARGET;
+        if (h.version <= dev->generation || h.version <= h.base_version) return OTA_OLD;
+    }
     if (!signed_by(dev->key, m->ticket) || memcmp(m->proof, "K1PAGE5", 8) ||
         memcmp(m->proof+8, m->ticket+8, 24) ||
         !matches((const uint8_t *)m, offsetof(ota_metadata, proof), m->proof+32) ||
         !signed_by(dev->key, m->proof)) return OTA_BAD_KEY;
     if (!fallback_ok(dev)) return OTA_BAD_A;
     update.length = h.length;
+    if (update.radio) {
+        if (!rf_power_ok()) return OTA_RF_POWER;
+        if (dev->alternate) {
+            uint32_t size;
+            memcpy(&size,slot+offsetof(k1_candidate,length),4);
+            if (size<=1024 || size>RF_TAIL-OTA_OFFSET || slot[K1_CONFIRM] || slot[K1_RETIRED]!=255)
+                return STAGE_CAPACITY;
+        } else if (!memcmp(slot,"K1-STAGE3-LK",12)) {
+            // A prior diagnostic copy can only be cleared from the wired link.
+            if (!ota_erase() || !empty(slot, STAGE_SLOT)) return STAGE_FLASH;
+        }
+        unsigned done=0;
+        while (done<h.length && page_ok(rf_page(dev,done),done))
+            done+=ota_page_size(h.length,done);
+        update.next=ota_end(done);
+        return OTA_NEXT;
+    }
     if (dev->alternate) {
         // Only a signed newer release can request a return to the wired
         // fallback. The active application never erases itself.
@@ -98,7 +121,13 @@ static unsigned prepare(const ota_device *dev) {
 }
 
 static unsigned verify(const ota_device *dev) {
-    if (dev->alternate || !update.length || update.next != ota_end(update.length)) return STAGE_ORDER;
+    if (!update.length || update.next != ota_end(update.length)) return STAGE_ORDER;
+    if (update.radio) {
+        if (!rf_verified(dev,update.length,update.manifest.ticket+32)) return STAGE_HASH;
+        update.checked=true;
+        return OTA_CHECKED;
+    }
+    if (dev->alternate) return STAGE_ORDER;
     const uint8_t *slot = dev->slot, *app = slot + OTA_OFFSET;
     uint32_t stack, entry;
     memcpy(&stack, app, 4);
@@ -113,7 +142,15 @@ static unsigned verify(const ota_device *dev) {
 }
 
 static unsigned accept(const ota_device *dev, unsigned index, const uint8_t *data) {
+    if (update.radio && !rf_power_ok()) return OTA_RF_POWER;
     if (!stage_power_ok()) return STAGE_POWER;
+    if (index == RF_APPLY) {
+        if (!update.radio || !update.checked || memcmp(update.manifest.ticket,"K1RAD6I",8)) return STAGE_ORDER;
+        if (!fallback_ok(dev) || !signed_by(dev->key,update.manifest.ticket)) return OTA_BAD_A;
+        if (verify(dev)!=OTA_CHECKED) return STAGE_HASH;
+        rf_schedule(dev,update.length,update.manifest.ticket+32,update.id);
+        return OTA_RF_START;
+    }
     if (index == OTA_RETURN) {
         if (!dev->alternate || !update.leaving || !fallback_ok(dev)) return STAGE_ORDER;
         if (!ota_retire()) return STAGE_FLASH;
@@ -122,7 +159,7 @@ static unsigned accept(const ota_device *dev, unsigned index, const uint8_t *dat
     if (update.leaving) return OTA_LEAVE_B;
     if (index == OTA_VERIFY) return verify(dev);
     if (index == OTA_APPLY) {
-        if (!update.checked) return STAGE_ORDER;
+        if (update.radio || !update.checked) return STAGE_ORDER;
         unsigned status = verify(dev);
         if (status != OTA_CHECKED) return status;
         if (!fallback_ok(dev)) return OTA_BAD_A;
@@ -137,14 +174,16 @@ static unsigned accept(const ota_device *dev, unsigned index, const uint8_t *dat
         memcpy((uint8_t *)&update.manifest + (index-OTA_FIRST)*16, data, 16);
         return ++update.next == OTA_DATA ? prepare(dev) : OTA_NEXT;
     }
-    if (dev->alternate || !update.length || index >= ota_end(update.length)) return STAGE_ORDER;
+    if ((!update.radio && dev->alternate) || !update.length || index >= ota_end(update.length)) return STAGE_ORDER;
     unsigned offset = (index-OTA_DATA)*16, base = offset-offset%STAGE_PAGE;
     unsigned n = ota_page_size(update.length, base);
     memcpy(update.page+offset-base, data, 16);
     if (offset+16 >= base+n) {
         if (!page_ok(update.page, base)) return STAGE_HASH;
-        if (!stage_program(OTA_OFFSET+base, update.page, n) ||
-            memcmp(dev->slot+OTA_OFFSET+base, update.page, n)) return STAGE_FLASH;
+        if (update.radio) {
+            if (!rf_save(dev,base,update.page,n)) return STAGE_FLASH;
+        } else if (!stage_program(OTA_OFFSET+base, update.page, n) ||
+                   memcmp(dev->slot+OTA_OFFSET+base, update.page, n)) return STAGE_FLASH;
     }
     ++update.next;
     return OTA_NEXT;
@@ -178,13 +217,18 @@ bool ota_receive(const ota_device *dev, const uint8_t packet[20], uint8_t reply[
         memcpy(&cursor, digest + 2*(index-OTA_DIGEST), 2);
         status = OTA_MATCH;
 #endif
+    } else if (index == RF_STATUS || index == RF_TOKEN) {
+        cursor=rf_progress();
+        status=OTA_RF_REPLY+((index==RF_STATUS || rf_matches(id)) ? rf_result() : RF_IDLE);
     } else if (index == OTA_BASE) {
         cursor = dev->policy->version;
         status = dev->policy->owner == 1 ? OTA_BASE_OK : OTA_NO_KEY;
     } else if (dev->policy->owner != 1) status = OTA_NO_KEY;
-    else if (index == OTA_BEGIN) {
+    else if (index == OTA_BEGIN || index == RF_BEGIN) {
+        update.radio = index == RF_BEGIN;
         update.active = update.checked = update.leaving = false;
-        if (dev->alternate && dev->slot[K1_CONFIRM] != 0) status = OTA_BUSY;
+        if (rf_busy() || (dev->alternate && dev->slot[K1_CONFIRM] != 0)) status = OTA_BUSY;
+        else if (update.radio && !rf_power_ok()) status = OTA_RF_POWER;
         else if (!stage_power_ok()) status = STAGE_POWER;
         else {
             memcpy(update.id, id, 4);

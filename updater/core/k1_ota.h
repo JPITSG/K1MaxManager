@@ -24,6 +24,10 @@ typedef struct {
     char *confirmed_slot;
 } k1_ota_job;
 
+// Supply the compressed resource in job->transfer. newest() reflects the
+// uncached GATT revision read on the latest connection.
+const char *k1_ble_radio(const k1_ble_io *io, const char *radio, const uint8_t nonce[4], const k1_ota_job *job,
+                         const uint8_t alternate_hash[32], bool dry_run, bool (*newest)(void *ctx));
 const char *k1_ble_install(const k1_ble_io *io, const char *radio, const uint8_t nonce[4], const k1_ota_job *job);
 
 #ifdef __cplusplus

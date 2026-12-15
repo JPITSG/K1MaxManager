@@ -15,7 +15,7 @@ OPT_DEFS += -DK1MAX_CPU_IDLE
 # The idle guard reads this backend's in-flight debounce state.
 DEBOUNCE_TYPE = sym_defer_g
 CUSTOM_MATRIX = lite
-SRC += led_map.c app/stage.c app/ota.c runtime/stage_flash.c
+SRC += led_map.c app/stage.c app/ota.c app/radio_install.c runtime/stage_flash.c
 SRC += app/lighting.c app/remote_rgb.c app/hints.c app/power.c app/pairing.c app/packet.c
 SRC += app/battery_animation.c app/diagnostics.c app/log_store.c
 SRC += app/idle.c

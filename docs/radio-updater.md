@@ -1,6 +1,6 @@
 # Radio updating and recovery
 
-Radio [0.3.0 with Bluetooth RGB](bluetooth-link.md#phase-2-on-a-keyboard) keeps the [0.2.8 Caps/READY correction](caps-lock-recovery.md), the image-alignment correction described below and the ordinary suspend restored by [0.2.7](idle-recovery.md). The current keyboard and portable Windows updater also provide an exclusive maintenance mode for reliable transfers from a radio with the custom sleep protocol enabled. Physical installation of 0.3.0 is pending.
+Radio [0.3.1 with Bluetooth RGB](bluetooth-link.md#phase-2-on-a-keyboard) keeps the [0.2.8 Caps/READY correction](caps-lock-recovery.md), the image-alignment correction described below and the ordinary suspend restored by [0.2.7](idle-recovery.md). The current keyboard and portable Windows updater also provide an exclusive maintenance mode for reliable transfers from a radio with the custom sleep protocol enabled. Physical installation of 0.3.1 is pending. See [Phase 6](wireless-radio.md) for the Bluetooth path. The USB procedure below remains available.
 
 The 0.2.4 image had correct internal version strings and a valid CRC, but its layout was incompatible with the radio's SPI updater. It could finish transfer and verification while the running device remained on 0.2.3. This was a packaging error in the custom image, not a filename-only version bump.
 
@@ -22,7 +22,7 @@ The 0.2.5 correction produced `dist/keychron_spi_tmode_fw0.2.5_idle24h.bin`, SHA
 be2cbe01e2cea4c7a695de54747634728583605a5b0a88cffa04f344b9a0e35d
 ```
 
-The rejected 0.2.4 artifact is excluded from the distribution. Fresh builds and GitHub CI now generate 0.3.0.
+The rejected 0.2.4 artifact is excluded from the distribution. Fresh builds and GitHub CI now generate 0.3.1.
 
 ## Windows diagnostic updater
 
@@ -36,10 +36,10 @@ Read the installed radio version without flashing:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1
 ```
 
-Flash the current, hash-locked 0.3.0 image:
+Flash the current, hash-locked 0.3.1 image:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1 -Firmware .\dist\keychron_spi_tmode_fw0.3.0_idle24h.bin
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\radio-update.ps1 -Firmware .\dist\keychron_spi_tmode_fw0.3.1_idle24h.bin
 ```
 
 The tool targets exactly one K1 Max ANSI RGB raw HID interface, USB VID `3434`, PID `0A10`, interface `01`. It checks the radio model and DFU protocol, and accepts only the reviewed image hash. It does not target the separate USB receiver. Each transfer is checked against its block index and running CRC; failures abort before activation. It also checks the final verification response, activation acknowledgement, and the version queried after reboot. A timestamped `radio-update-*.log` in the working directory records transmitted and received HID reports. Keep logs private if they include device identifiers.
@@ -52,7 +52,7 @@ Control-query retries are bounded. The compatibility retry can assert CS before 
 
 A duplicate of the immediately previous block's ACK is ignored only when both its index and running CRC match that previous block. It never advances the transfer. The current block must still receive its own correct index and CRC; other mismatches abort. This covers an exact duplicate observed during a physical transfer, including the one-byte index wrapping from 255 to 0.
 
-Device-free CRC and block-ACK checks are available with `-SelfTest`. Compilation happens in a fresh temporary directory, which the wrapper removes afterwards. The flash command is deliberately pinned to 0.3.0; later releases must update its reviewed identity and the accompanying test.
+Device-free CRC and block-ACK checks are available with `-SelfTest`. Compilation happens in a fresh temporary directory, which the wrapper removes afterwards. The flash command is deliberately pinned to 0.3.1; later releases must update its reviewed identity and the accompanying test.
 
 ### Bridge diagnostics and radio reset
 
