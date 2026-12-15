@@ -28,7 +28,7 @@ typedef struct {
     unsigned (*receive)(uint8_t *out);
 } rf_io;
 
-void rf_schedule(const ota_device *dev, unsigned length, const uint8_t hash[32], const uint8_t id[4]);
+void rf_schedule(const ota_device *dev, unsigned length, const uint8_t hash[32], const uint8_t id[4], unsigned source);
 enum rf_result rf_result(void);
 uint16_t rf_progress(void);
 bool rf_busy(void);

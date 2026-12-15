@@ -10,7 +10,7 @@ static struct {
     enum rf_result result;
     ota_device device;
     uint8_t hash[32], id[4];
-    uint32_t length;
+    uint32_t length, source;
     uint16_t blocks;
 } install;
 
@@ -135,7 +135,8 @@ uint16_t rf_progress(void) { return install.blocks; }
 bool rf_matches(const uint8_t id[4]) { return install.result!=RF_IDLE && !memcmp(install.id,id,4); }
 bool rf_busy(void) { return install.result==RF_PENDING || install.result==RF_RUNNING; }
 
-void rf_schedule(const ota_device *dev,unsigned length,const uint8_t hash[32],const uint8_t id[4]) {
+void rf_schedule(const ota_device *dev,unsigned length,const uint8_t hash[32],const uint8_t id[4],unsigned source) {
+    install.source=source;
     install.device=*dev;
     install.length=length;
     install.blocks=0;
@@ -190,7 +191,7 @@ static bool version(const rf_io *io,const char *ver) {
 
 static enum rf_result transfer(const rf_io *io) {
     uint8_t r[64], protocol[]={0x61}, plain[]={0x62,0}, start[]={0x63,1};
-    if (!version(io,"0.3.0")) return RF_MODEL;
+    if ((install.source!=30 && install.source!=31) || !version(io,install.source==31 ? "0.3.1" : "0.3.0")) return RF_MODEL;
     if (!exchange(io,protocol,1,12,r,6,0,0) || memcmp(r+3,"\1\1\1",3)) return RF_PROTOCOL;
     if (!exchange(io,plain,2,3,r,3,0,0) || !exchange(io,start,2,3,r,3,0,0)) return RF_PROTOCOL;
     stream s={.dev=&install.device,.end=install.length};

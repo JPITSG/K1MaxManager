@@ -2,8 +2,9 @@
 #pragma once
 #include <windows.h>
 #include <string>
-#include "k1_ble.h"
+#include "k1_ota.h"
 
+constexpr UINT WM_K1_STEP = WM_APP + 17;
 constexpr UINT WM_K1_OPEN_BLE = WM_APP + 16;
 LRESULT open_ble_on_ui(LPARAM request);
 void close_ble_ui();

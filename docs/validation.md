@@ -1,5 +1,19 @@
 # Validation record
 
+Bluetooth update startup and Activity log, 2026-12-15 — **64 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The 0.3.1 radio reproduced idle manual latency 30 immediately after an encrypted update request in the instruction interpreter. The 0.3.2 build selected zero, refreshed the short interval across clock wrap and returned to 30. Tests covered a busy SPI bus, malformed packets, disabled negotiation, encryption, RGB isolation and both update paths losing initial requests and encountering stale power samples. The indexed radio test executed the 0.3.1 receiver against the 0.3.2 image.
+
+A device-free migration used the previous 0.0.7 B image and 0.0.5 fallback template with a disposable signing key. It went through A to 0.0.8 B with dropped requests. The combined transfer test used 4,797 Bluetooth writes, 6,229 acknowledged SPI blocks, one activation and final CRC zero with modeled flash. The C# reference self-test passed. Wine checked 37 states in both themes at 96 and 192 DPI. The isolated clipboard test read back all 1,100 extra Unicode lines despite display trimming and a three-character selection. The Windows throughput request, startup timings and idle response still need physical testing. No device was flashed.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB template | 0.0.8 | 112,292 | `3f32989e8c2a40c6eddf08373d5917753f67ca81437c76f1e4405c7557ea2fef` |
+| Keyboard wireless application | 0.0.8 | 79,508 | `35437f5c404c4cb3999b2333db9c52dab9db91e15f58d313498caeb536a1740d` |
+| Radio | 0.3.2 | 99,652 | `27e7afd0542a6315f5ec00f628adb4a0573e9441a840677248de6a1e64865f48` |
+| Compressed radio package | 0.3.2 | 69,015 | `fa1900a3e73028b7dda5868972ba24a0ea53cb053b3b516a99e6fc3df8186e65` |
+| K1MaxUpdater.exe | 0.0.8 + 0.3.2 | 1,382,912 | `360a7266f08a364b711b464b1445959a5e8bf7075270b28f1cfd0b920693f89e` |
+
+Phase 6 hardware result, 2026-12-15 — The user confirmed both upgrades completed successfully on 0.0.7 and 0.3.1. Both wireless buttons appeared to wait at 0% until repeated keypresses. The exact blocking operation was not recorded. The [updated startup sequence](windows-updater.md#starting-from-idle) addresses this observation and adds per-step timing.
+
 [Phase 6 wireless radio installation](wireless-radio.md), 2026-12-15 — **62 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The 0.3.1 radio differs from 0.3.0 at three version digits and four CRC bytes. The TC32 interpreter exercised the indexed 0.3.0 receive and verification instructions with the 0.3.1 payload. All 6,225 block acknowledgements and retries at blocks 1, 256 and 257 matched, followed by a successful 0x65 result. Flash peripherals were modeled. The separate sender and installer tests checked signatures, low power, malformed records, pause and resume, forbidden activation after a dry run, previous-block duplicates, wrong CRC, lost replies, verification refusal, activation and failed reconnection.
 
 A local migration simulation used the previous 0.0.6 B image and 0.0.5 A template with a disposable signing key. The sender returned to A and replaced B with 0.0.7 despite dropped writes. A second run joined the Windows transfer core, emulated TC32 Bluetooth and SPI handlers, compiled STM32 driver, installer and modeled radio flash. It completed 4,794 Bluetooth writes with deliberate losses, one activation, two SPI version queries and final CRC zero. A late radio reset initially failed to reconnect after the keyboard's startup interval. The regression now checks one return to the remembered host through the board callbacks. The C# self-test and 140 Wine preview checks passed across 35 simulated states, two themes and two DPI settings.

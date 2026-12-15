@@ -56,7 +56,7 @@ void preview_state(const std::wstring &command_line) {
         append_log(L"21:15:40  STM32 bootloader detected; WinUSB driver not bound");
     }
     if (state == L"setup") {
-        keyboard(0x0007,K1_TRANSPORT_BT);
+        keyboard(0x0008,K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
         app.probe.boot_slot = 'A';
@@ -64,11 +64,25 @@ void preview_state(const std::wstring &command_line) {
         app.stage_tone = Tone::Info;
         append_log(L"21:15:40  Keyboard firmware " + widen(K1_SETUP_VERSION) + L" installed");
     }
+    if (state == L"waking" || state == L"authorizing") {
+        app.job = JOB_BLE;
+        app.action = state == L"waking" ? BluetoothAction::Install : BluetoothAction::Radio;
+        app.stage_tone = Tone::Info;
+        append_log(L"21:15:40  [+325 ms] BLE: encrypted update channel ready.");
+        append_log(L"21:15:40  [+325 ms] BLE: requesting a fresh keyboard version and slot.");
+        if (state == L"waking") SendMessageW(app.window, WM_K1_STEP, K1_WAKE, 0);
+        else {
+            append_log(L"21:15:42  [+2450 ms] BLE: sending signed metadata for keyboard authorization.");
+            append_log(L"21:15:43  [+3320 ms] STM32: header blocks acknowledged 64/232.");
+            SendMessageW(app.window, WM_K1_STEP, K1_HEADER, MAKELPARAM(64,232));
+        }
+    }
     if (state == L"ota" || state == L"reboot" || state == L"installed" || state == L"rollback") {
         app.action = BluetoothAction::Install;
         app.stage_tone = Tone::Info;
         if (state == L"ota" || state == L"reboot") {
             app.job = JOB_BLE;
+            app.stage_receiving = true;
             app.pause_stage = state == L"reboot" ? 2 : 0;
             app.stage_note = app.pause_stage ? L"Keep this BT slot selected. The keyboard will restart."
                                              : L"Writing verified pages to Slot B. Slot A stays available.";
@@ -78,7 +92,7 @@ void preview_state(const std::wstring &command_line) {
         } else if (state == L"installed") {
             app.stage_tone = Tone::Success;
             app.last_bt_slot = 'B';
-            app.last_bt_radio = "0.3.0";
+            app.last_bt_radio = "0.3.1";
             app.stage_note = L"Keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" verified in Slot B.";
             append_log(L"21:18:21  STM32: running " + widen(K1_BUNDLE_KB_VERSION) + L" in slot B.");
             append_log(L"21:18:22  STM32: running image SHA-256 matches the bundle.");
@@ -95,6 +109,7 @@ void preview_state(const std::wstring &command_line) {
         append_log(L"21:21:02  STM32: running " + widen(K1_BUNDLE_KB_VERSION) + L" in slot B.");
         if (state == L"rfupload" || state == L"rfflash") {
             app.job = JOB_BLE;
+            app.stage_receiving = true;
             app.pause_stage = state == L"rfflash" ? 2 : 0;
             app.stage_note = app.pause_stage ? L"Keep power on. Bluetooth is offline." : L"Sending radio firmware to the keyboard.";
             set_status(app.pause_stage ? L"Installing radio · waiting for reconnection" :
@@ -105,7 +120,7 @@ void preview_state(const std::wstring &command_line) {
             app.last_bt_radio = K1_BUNDLE_RADIO_VERSION;
             app.stage_tone = Tone::Success;
             app.stage_note = L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" verified over Bluetooth.";
-            append_log(L"21:24:05  STM32: radio install result 2, 6225 blocks acknowledged.");
+            append_log(L"21:24:05  STM32: radio install result 2, 6229 blocks acknowledged.");
             append_log(L"21:24:07  Wireless radio: " + app.stage_note);
             set_status(L"Radio version verified over Bluetooth",Tone::Success,1000);
         } else {
@@ -212,4 +227,26 @@ bool check_preview() {
                            IsWindowEnabled(app.flash_kb) || IsWindowEnabled(app.flash_radio))) return false;
     }
     return true;
+}
+
+// Opt-in for an isolated desktop. This check replaces its clipboard.
+bool check_copy() {
+    std::wstring expected = app.activity;
+    for (unsigned i=0; i<1100; ++i) {
+        auto line = format(L"Bluetooth check %u · café — signed firmware transfer · 0123456789", i);
+        expected += L"\r\n" + line;
+        append_log(line);
+    }
+    if ((size_t)GetWindowTextLengthW(app.log) >= expected.size()) return false;
+    SendMessageW(app.log, EM_SETSEL, 0, 3);
+    int position = app.permille;
+    Job active = app.job;
+    SendMessageW(app.copy_log, BM_CLICK, 0, 0);
+    if (active != app.job || position != app.permille || !OpenClipboard(app.window)) return false;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    auto *data = h ? static_cast<const wchar_t *>(GlobalLock(h)) : nullptr;
+    bool ok = data && expected == data;
+    if (data) GlobalUnlock(h);
+    CloseClipboard();
+    return ok;
 }

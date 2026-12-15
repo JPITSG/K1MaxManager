@@ -71,7 +71,7 @@ inline void round_rect(G::Graphics &g, RECT r, int radius, COLORREF fill, COLORR
 
 // One set of line icons for both palettes, independent of installed symbol fonts.
 // All coordinates are on a 24 x 24 grid.
-enum class Icon { Bluetooth, Keyboard, Radio, Sun, Moon, Help, Rescan, Upload, Arrow, Clock, Info, Check, Activity, Folder };
+enum class Icon { Bluetooth, Keyboard, Radio, Sun, Moon, Help, Rescan, Upload, Arrow, Clock, Info, Check, Activity, Folder, Copy };
 
 inline void icon(G::Graphics &g, Icon symbol, int x, int y, int size, COLORREF color) {
     G::GraphicsState state = g.Save();
@@ -146,6 +146,11 @@ inline void icon(G::Graphics &g, Icon symbol, int x, int y, int size, COLORREF c
             break;
         case Icon::Activity:
             line(1, 12, 6, 12); line(6, 12, 10, 3); line(10, 3, 14, 21); line(14, 21, 18, 12); line(18, 12, 23, 12);
+            break;
+        case Icon::Copy:
+            round_rect(g, {8, 8, 21, 21}, 3, CLR_INVALID, color, 1.9f);
+            line(4, 15, 3, 14); line(3, 14, 3, 5); line(3, 5, 5, 3);
+            line(5, 3, 14, 3); line(14, 3, 15, 4);
             break;
         case Icon::Folder: {
             G::Point points[] = {{2, 5}, {9, 5}, {12, 8}, {22, 8}, {22, 20}, {2, 20}, {2, 5}};

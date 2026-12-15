@@ -50,6 +50,23 @@ struct ServiceDiscovery : IInspectable {
 };
 constexpr GUID discovery_id = {0xaee9e493,0x44ac,0x40dc,{0xaf,0x33,0xb2,0xc1,0x3c,0x01,0xca,0x46}};
 
+// Optional Windows 11 interfaces. MinGW lacks the definitions. These
+// vtable prefixes and IIDs follow Windows.Devices.Bluetooth metadata.
+struct RateRequest : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_Status(INT32 *) = 0;
+};
+struct Device6 : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE GetConnectionParameters(IInspectable **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetConnectionPhy(IInspectable **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE RequestPreferredConnectionParameters(IInspectable *, RateRequest **) = 0;
+};
+struct RateStatics : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_Balanced(IInspectable **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_ThroughputOptimized(IInspectable **) = 0;
+};
+constexpr GUID device6_id = {0xca7190ef,0x0cae,0x573c,{0xa1,0xca,0xe1,0xfc,0x5b,0xfc,0x39,0xe2}};
+constexpr GUID rate_id = {0x0e3e8edc,0x2751,0x55aa,{0xa8,0x38,0x8f,0xae,0xee,0x81,0x8d,0x72}};
+
 constexpr GUID standard(unsigned short uuid) {
     return {uuid, 0, 0x1000, {0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb}};
 }
@@ -82,12 +99,24 @@ template<class T> ComPtr<T> factory(const wchar_t *name) {
     return result;
 }
 
-template<class T, class R> void finish(Op<T> &op, R *result, const char *step) {
+struct Startup {
+    ULONGLONG until = 0;
+    const k1_stage_job *job = nullptr;
+    void check_wait(const char *step) const {
+        if (job && job->pause(job->ctx)) throw Failure{"Paused. No further requests sent."};
+        if (until && GetTickCount64() >= until)
+            throw Failure{std::string(step) + " timed out. Check the BT slot, tap Shift once and retry."};
+    }
+};
+
+template<class T, class R> void finish(Op<T> &op, R *result, const char *step, const Startup &limit) {
     if (!op) throw Failure{step};
     ComPtr<IAsyncInfo> info;
     check(op.As(&info), step);
     ULONGLONG start = GetTickCount64();
     for (;;) {
+        try { limit.check_wait(step); }
+        catch (const Failure &) { info->Cancel(); throw; }
         AsyncStatus status;
         check(info->get_Status(&status), step);
         if (status != Started) break;
@@ -131,7 +160,7 @@ struct OpenRequest {
 };
 bool ui_initialized;
 
-ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window, std::wstring &identity) {
+ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window, std::wstring &identity, const Startup &limit) {
     auto bluetooth = factory<B::IBluetoothLEDeviceStatics>(L"Windows.Devices.Bluetooth.BluetoothLEDevice");
     ComPtr<PairedSelector> selector;
     check(bluetooth->QueryInterface(selector_id, (void **)selector.GetAddressOf()), "Paired device selector");
@@ -141,7 +170,7 @@ ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window, std::wstring &identit
     Op<E::DeviceInformationCollection *> query;
     check(devices->FindAllAsyncAqsFilter(filter.value, &query), "Find paired Bluetooth devices");
     List<E::DeviceInformation> results;
-    finish(query, results.GetAddressOf(), "Find paired Bluetooth devices");
+    finish(query, results.GetAddressOf(), "Find paired Bluetooth devices", limit);
     UINT32 count;
     check(results->get_Size(&count), "Count paired devices");
     String id;
@@ -165,22 +194,18 @@ ComPtr<B::IBluetoothLEDevice> paired_keyboard(HWND window, std::wstring &identit
     OpenRequest request{id.value, {}};
     check((HRESULT)SendMessageW(window, WM_K1_OPEN_BLE, 0, (LPARAM)&request), "Open paired K1 Max");
     ComPtr<B::IBluetoothLEDevice> device;
-    finish(request.operation, device.GetAddressOf(), "Open paired K1 Max");
+    finish(request.operation, device.GetAddressOf(), "Open paired K1 Max", limit);
     if (!device) throw Failure{"Windows denied access to the paired K1 Max"};
-    B::BluetoothConnectionStatus status;
-    check(device->get_ConnectionStatus(&status), "Check Bluetooth connection");
-    if (status != B::BluetoothConnectionStatus_Connected)
-        throw Failure{"K1 Max is paired but offline. Select this PC's BT slot and wake the keyboard."};
     return device;
 }
 
-List<G::GattDeviceService> services(B::IBluetoothLEDevice *device) {
+List<G::GattDeviceService> services(B::IBluetoothLEDevice *device, const Startup &limit) {
     ComPtr<ServiceDiscovery> client;
     check(device->QueryInterface(discovery_id, (void **)client.GetAddressOf()), "GATT discovery requires Windows 10 1703 or later");
     Op<G::GattDeviceServicesResult *> query;
     check(client->GetGattServicesWithCacheModeAsync(B::BluetoothCacheMode_Uncached, &query), "Discover GATT services");
     ComPtr<G::IGattDeviceServicesResult> result;
-    finish(query, result.GetAddressOf(), "Discover GATT services");
+    finish(query, result.GetAddressOf(), "Discover GATT services", limit);
     G::GattCommunicationStatus status;
     check(result->get_Status(&status), "Discover GATT services");
     check_gatt(status, "Discover GATT services");
@@ -189,13 +214,13 @@ List<G::GattDeviceService> services(B::IBluetoothLEDevice *device) {
     return list;
 }
 
-List<G::GattCharacteristic> characteristics(const ComPtr<G::IGattDeviceService> &service) {
+List<G::GattCharacteristic> characteristics(const ComPtr<G::IGattDeviceService> &service, const Startup &limit) {
     ComPtr<G::IGattDeviceService3> client;
     check(service.As(&client), "Open GATT service");
     Op<G::GattCharacteristicsResult *> query;
     check(client->GetCharacteristicsWithCacheModeAsync(B::BluetoothCacheMode_Uncached, &query), "Discover characteristics");
     ComPtr<G::IGattCharacteristicsResult> result;
-    finish(query, result.GetAddressOf(), "Discover characteristics");
+    finish(query, result.GetAddressOf(), "Discover characteristics", limit);
     G::GattCommunicationStatus status;
     check(result->get_Status(&status), "Get characteristics");
     check_gatt(status, "Get characteristics");
@@ -204,11 +229,11 @@ List<G::GattCharacteristic> characteristics(const ComPtr<G::IGattDeviceService> 
     return list;
 }
 
-std::vector<uint8_t> read_value(G::IGattCharacteristic *item, const char *where) {
+std::vector<uint8_t> read_value(G::IGattCharacteristic *item, const char *where, const Startup &limit) {
     Op<G::GattReadResult *> query;
     check(item->ReadValueWithCacheModeAsync(B::BluetoothCacheMode_Uncached, &query), where);
     ComPtr<G::IGattReadResult> result;
-    finish(query, result.GetAddressOf(), where);
+    finish(query, result.GetAddressOf(), where, limit);
     G::GattCommunicationStatus status;
     check(result->get_Status(&status), where);
     check_gatt(status, where);
@@ -225,7 +250,7 @@ std::vector<uint8_t> read_value(G::IGattCharacteristic *item, const char *where)
     return {data, data+size};
 }
 
-void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned length, const char *step) {
+void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned length, const char *step, const Startup &limit) {
     auto buffers = factory<S::IBufferFactory>(L"Windows.Storage.Streams.Buffer");
     ComPtr<S::IBuffer> buffer;
     check(buffers->Create(length, &buffer), "Allocate test data");
@@ -238,7 +263,7 @@ void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned le
     Op<G::GattCommunicationStatus> op;
     check(item->WriteValueWithOptionAsync(buffer.Get(), G::GattWriteOption_WriteWithoutResponse, &op), step);
     G::GattCommunicationStatus status;
-    finish(op, &status, step);
+    finish(op, &status, step, limit);
     check_gatt(status, step);
 }
 
@@ -258,13 +283,66 @@ struct Session {
     bool signing;
     std::string revision;
     bool (*activate)(void *);
-    void log(const std::string &text) { io.log(io.ctx, K1_LOG_INFO, text.c_str()); }
+    ULONGLONG started = GetTickCount64();
+    Startup limit = {};
+    ComPtr<RateRequest> preferred = {};
+    bool updating() const {
+        return action == BluetoothAction::Install || action == BluetoothAction::Stage || action == BluetoothAction::Radio;
+    }
+    void log(const std::string &text) {
+        auto line = updating() ? "[+" + std::to_string(GetTickCount64()-started) + " ms] " + text : text;
+        io.log(io.ctx, K1_LOG_INFO, line.c_str());
+    }
+    void step(k1_update_step phase, unsigned done=0, unsigned total=0) {
+        if (!updating()) return;
+        // A responsive keyboard ends the shared discovery + wake deadline.
+        // Renew only on actual progress during the signed header exchange.
+        if (phase == K1_ACCEPTED) limit.until=0;
+        if (phase == K1_HEADER || phase == K1_DIGEST || phase == K1_POWER || phase == K1_READY)
+            limit.until = GetTickCount64()+15000;
+        PostMessageW(window, WM_K1_STEP, phase, MAKELPARAM(done,total));
+    }
+    void release_rate() {
+        if (!preferred) return;
+        ComPtr<F::IClosable> close;
+        if (SUCCEEDED(preferred.As(&close))) close->Close();
+        preferred.Reset();
+    }
+    ~Session() { release_rate(); }
 };
+
+void request_rate(Session &s) {
+    ComPtr<Device6> device;
+    ComPtr<RateStatics> rates;
+    ComPtr<IInspectable> params;
+    String name;
+    static constexpr wchar_t type[] = L"Windows.Devices.Bluetooth.BluetoothLEPreferredConnectionParameters";
+    if (FAILED(s.device->QueryInterface(device6_id,(void **)device.GetAddressOf())) ||
+        FAILED(WindowsCreateString(type, (UINT32)wcslen(type), &name.value)) ||
+        FAILED(RoGetActivationFactory(name.value,rate_id,(void **)rates.GetAddressOf())) ||
+        FAILED(rates->get_ThroughputOptimized(&params)) || !params ||
+        FAILED(device->RequestPreferredConnectionParameters(params.Get(),&s.preferred)) || !s.preferred) {
+        s.log("BLE: using default connection parameters. Windows throughput request unavailable.");
+        return;
+    }
+    INT32 status = 0;
+    if (SUCCEEDED(s.preferred->get_Status(&status)) && status == 1)
+        s.log("BLE: Windows accepted temporary high throughput.");
+    else {
+        s.log("BLE: using default connection parameters. Request status " + std::to_string(status) + ".");
+        s.release_rate();
+    }
+}
+
+void progress(void *ctx, k1_update_step phase, unsigned done, unsigned total) {
+    static_cast<Session *>(ctx)->step(phase,done,total);
+}
 
 int receive(void *ctx, uint8_t *value) {
     auto &s = *static_cast<Session *>(ctx);
     try {
-        auto bytes = read_value(s.mailbox.Get(), s.action == BluetoothAction::Test ? "Read 2B15" : "Read 2B12");
+        s.limit.check_wait("Keyboard reply");
+        auto bytes = read_value(s.mailbox.Get(), s.action == BluetoothAction::Test ? "Read 2B15" : "Read 2B12", s.limit);
         if (bytes.size() <= K1_BLE_SIZE) memcpy(value, bytes.data(), bytes.size());
         return (int)bytes.size();
     } catch (const Failure &e) {
@@ -276,7 +354,8 @@ int receive(void *ctx, uint8_t *value) {
 bool transmit(void *ctx, const uint8_t *value, unsigned length) {
     auto &s = *static_cast<Session *>(ctx);
     try {
-        write_value(s.mailbox.Get(), value, length, s.action == BluetoothAction::Test ? "Write 2B15" : "Write 2B12");
+        s.limit.check_wait("Keyboard request");
+        write_value(s.mailbox.Get(), value, length, s.action == BluetoothAction::Test ? "Write 2B15" : "Write 2B12", s.limit);
         return true;
     } catch (const Failure &e) {
         s.log(e.message);
@@ -293,18 +372,34 @@ bool observe(void *ctx, const uint8_t *expected) {
 
 std::string connect_device(Session &s) {
     s.log("BLE: looking for one paired Keychron K1 Max.");
-    s.device = paired_keyboard(s.window, s.identity);
-    s.log("BLE: paired keyboard connected. Discovering services directly from the device.");
-    auto list = services(s.device.Get());
+    bool initial = s.identity.empty();
+    if (s.updating()) s.limit = {GetTickCount64()+25000, s.stage};
+    s.step(K1_FIND);
+    s.device = paired_keyboard(s.window, s.identity, s.limit);
+    B::BluetoothConnectionStatus status;
+    check(s.device->get_ConnectionStatus(&status), "Check Bluetooth connection");
+    bool connected = status == B::BluetoothConnectionStatus_Connected;
+    if (!connected && (!s.updating() || !initial))
+        throw Failure{"K1 Max is paired but offline. Select this PC's BT slot and wake the keyboard."};
+    s.step(K1_SERVICES);
+    if (connected && s.updating()) request_rate(s);
+    s.log(connected ? "BLE: discovering services directly from the paired keyboard." :
+                      "BLE: requesting a connection through uncached service discovery.");
+    auto list = services(s.device.Get(),s.limit);
+    if (!connected) request_rate(s);
+    s.step(K1_IDENTITY);
+    s.log("BLE: services discovered. Reading model and revision.");
     auto info = unique_uuid<G::IGattDeviceService>(list, standard(0x180A), "Device Information service");
     s.control = unique_uuid<G::IGattDeviceService>(list, vendor(0x1912), "vendor service ending in 1912");
-    auto details = characteristics(info);
+    auto details = characteristics(info,s.limit);
     auto field = [&](unsigned short id, const char *name) {
         auto item = unique_uuid<G::IGattCharacteristic>(details, standard(id), name);
-        return read_value(item.Get(), name);
+        return read_value(item.Get(), name,s.limit);
     };
     auto pnp = field(0x2A50, "PnP ID");
+    if (s.updating()) s.log("BLE: received the PnP ID. Reading model.");
     auto model = field(0x2A24, "Model number");
+    if (s.updating()) s.log("BLE: received the model. Reading radio version.");
     auto revision = field(0x2A26, "Radio firmware revision");
     if (pnp.size() == 7) {
         char line[100];
@@ -325,11 +420,11 @@ std::string connect_device(Session &s) {
         s.log("USB: radio version missing or differs from Bluetooth. Skipping SPI query. Rescan and retry.");
         s.observer = nullptr;
     }
-    auto chars = characteristics(s.control);
+    auto chars = characteristics(s.control,s.limit);
     bool test = s.action == BluetoothAction::Test;
-    bool supported = version == "0.3.0" || version == "0.3.1";
+    bool supported = version == "0.3.0" || version == "0.3.1" || version == K1_BUNDLE_RADIO_VERSION;
     if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio) && !supported)
-        throw Failure{"Update requires radio 0.3.0 or 0.3.1."};
+        throw Failure{"Update requires radio 0.3.0, 0.3.1 or 0.3.2."};
     if (!test && version != "0.2.9" && !supported)
         throw Failure{"Update both chips over USB for Bluetooth RGB."};
     s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),
@@ -340,12 +435,14 @@ std::string connect_device(Session &s) {
     if (test) required |= G::GattCharacteristicProperties_Notify;
     if ((unsigned)properties != required) throw Failure{"Unexpected Bluetooth properties. No write sent."};
     check(s.mailbox->put_ProtectionLevel(G::GattProtectionLevel_EncryptionRequired), "Require encrypted Bluetooth");
+    if (s.updating()) s.log("BLE: encrypted update channel ready.");
     s.revision = version;
     return version;
 }
 
 bool reconnect(void *ctx) {
     auto &s = *static_cast<Session *>(ctx);
+    s.release_rate();
     s.mailbox.Reset();
     s.control.Reset();
     s.device.Reset();
@@ -378,7 +475,7 @@ BluetoothResult run(Session &s, bool usb_expected) {
         };
         char confirmed = 0;
         k1_ota_job job{*s.stage, (uint16_t)(v.major*100+v.minor*10+v.patch), &s, sign, s.activate, reconnect,
-                       s.factory_hash, &confirmed};
+                       s.factory_hash, &confirmed, progress};
         auto newest = [](void *ctx) { return static_cast<Session *>(ctx)->revision == K1_BUNDLE_RADIO_VERSION; };
         bool dry = s.action == BluetoothAction::Stage;
         const char *error = s.action == BluetoothAction::Install ? k1_ble_install(&io, version.c_str(), nonce, &job) :

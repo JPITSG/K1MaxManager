@@ -1,6 +1,14 @@
 # Radio suspend during Bluetooth use — custom 0.2.5
 
-This page records the 0.2.5 suspend implementation. The **0.2.7** recovery build restored those executable bytes after [0.2.6 idle wake failures](idle-recovery.md). **0.2.8** additionally corrects [READY handling after retained Caps status](caps-lock-recovery.md); deep retention stays disabled. Current [0.3.0](bluetooth-link.md#phase-2-on-a-keyboard) retains these changes and supports Bluetooth RGB and [staging](wireless-staging.md). Use the current images and [update guide](radio-updater.md) for new installations. The image offsets, combinations and installation evidence below describe 0.2.5.
+This page records the 0.2.5 suspend implementation. The **0.2.7** recovery build restored those executable bytes after [0.2.6 idle wake failures](idle-recovery.md). **0.2.8** additionally corrects [READY handling after retained Caps status](caps-lock-recovery.md); deep retention stays disabled. Radio [0.3.0](bluetooth-link.md#phase-2-on-a-keyboard) retains these changes and supports Bluetooth RGB and [staging](wireless-staging.md). Use the current images and [update guide](radio-updater.md) for new installations. The image offsets, combinations and installation evidence below describe 0.2.5.
+
+### Update traffic in 0.3.2
+
+An encrypted 20-byte `D3` request on the connected Phase 2 link now refreshes a short active period even if SPI is busy. The same radio power routine selects manual latency zero for update traffic and keeps ordinary suspend enabled between required events. No HID reports are injected. RGB commands leave this timing alone. The inactivity counter and the 24-hour timeout are unchanged.
+
+The last byte of the cleared alignment word at `0x849C7B` holds the high byte of the 16 MHz hardware tick with its low bit set. Zero is reserved for inactive. The policy compares the timestamp modulo 256, clears it on expiry and resumes the original idle selection. The quantized interval is approximately 4.2 to 6.3 seconds after the last update request. It costs no periodic wakeups. The [Windows startup sequence](windows-updater.md#starting-from-idle) also helps before that first packet arrives.
+
+### Original suspend policy
 
 This implements priority 1 of the [Bluetooth power audit](bluetooth-power-audit.md): allow the radio CPU to suspend between required Bluetooth events during typing. The old policy keeps it awake for more than five seconds after HID activity and imposes a further 3.5-second quiet period after SPI commands. The new policy uses actual pending-work checks for a connected Bluetooth link after the keyboard explicitly negotiates the new wake protocol.
 

@@ -19,9 +19,9 @@ ORIGINAL_SIZE = 98468
 ORIGINAL_VERSION = b"0.2.2"
 # Radio version: bump by 0.0.1 for every radio change (see AGENTS.md). Exactly
 # five ASCII bytes at fixed offsets, so each component is one digit.
-REPORTED_VERSION = b"0.3.1"  # First keyboard-managed radio release. Same transport as 0.3.0.
+REPORTED_VERSION = b"0.3.2"  # Temporary active latency for encrypted update traffic.
 OUTPUT_NAME = f"keychron_spi_tmode_fw{REPORTED_VERSION.decode()}_idle24h.bin"
-OUTPUT_SHA256 = "af241cc6cec188fc3cd4654143c0215a7221191c2086a940b8e13ba6d6e62e5d"
+OUTPUT_SHA256 = "27e7afd0542a6315f5ec00f628adb4a0573e9441a840677248de6a1e64865f48"
 # Bluetooth information value, module/version replies, KCFWID tag 0x02.
 VERSION_OFFSETS = (0x16BAC, 0x16E34, 0x16EF9)
 GETTER = 0xCC3C
@@ -125,6 +125,7 @@ def main():
                   "code_bytes": len(SLEEP_CODE), "entry_points": SLEEP_LABELS,
                   "patch_offsets": [offset for offset, _, _ in SLEEP_EDITS],
                   "active_manual_latency": 0, "idle_manual_latency": 30,
+                  "update_stamp_ram": radio_sleep.UPDATE_STAMP, "update_manual_latency": 0,
                   "active_suspend_mask": 3, "idle_suspend_mask": 3, "retention": False},
         "staging": {"spi_command": radio_sleep.STAGE_CMD, "write_bytes": 20, "ack_bytes": 8, "install": False},
         "rgb": {"handle": 26, "value_ram": radio_sleep.RGB_VALUE, "spi_command": radio_sleep.RGB_CMD,

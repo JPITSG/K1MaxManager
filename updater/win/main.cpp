@@ -25,8 +25,8 @@ using namespace ui;
 namespace {
 
 enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS, WM_APP_RESTART };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT };
-enum { TIMER_SCAN = 1 };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG };
+enum { TIMER_SCAN = 1, TIMER_COPY };
 enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
 
@@ -171,6 +171,8 @@ enum class Radio { Unknown, Reading, Known, Failed };
 
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
+    HWND copy_log = nullptr;
+    std::wstring activity;
     HWND light_mode = nullptr, dark_mode = nullptr;
     HWND ble = nullptr, rgb_off = nullptr, rgb_on = nullptr;
     BluetoothAction action = BluetoothAction::Test;
@@ -323,7 +325,7 @@ Card keyboard_card() {
             c.pill = L"Updating";
             c.tone = Tone::Info;
             c.values[1] = app.pause_stage == 2 ? L"Restarting" : L"Checking Slot B";
-            c.hint = L"Keep the keyboard awake and stay on this BT slot until the running image is verified.";
+            c.hint = L"Stay on this BT slot and wait for verification before typing.";
         } else {
             c.pill = L"Verified";
             c.tone = Tone::Success;
@@ -603,7 +605,8 @@ void paint_bluetooth(HDC dc) {
     Tone tone = Tone::Quiet;
     if (app.job == JOB_BLE) {
         if ((installing() || radio_installing()) && app.pause_stage == 2) line = L"Waiting for the keyboard to reconnect…";
-        else if (staging()) line = L"Transferring over Bluetooth. Keep this BT slot selected.";
+        else if (staging()) line = app.stage_receiving ? L"Transferring over Bluetooth. Keep this BT slot selected."
+                                                       : L"Preparing the update. Keep this BT slot selected.";
         else if (app.close_after_ble) line = L"Finishing the Bluetooth request before closing…";
         else if (app.action == BluetoothAction::Test) line = L"Testing the link… Keep the keyboard connected.";
         else line = app.action == BluetoothAction::On ? L"Turning RGB on…" : L"Turning RGB off…";
@@ -652,9 +655,9 @@ void paint_activity(HDC dc) {
     const bool failure = app.status_tone == Tone::Error || !app.bundle.ok;
     COLORREF status = failure ? p.error : p.ink(app.status_tone);
     const COLORREF progress_ink = failure ? p.error : app.status_tone == Tone::Success ? p.success : p.accent;
-    const bool idle = !failure && !progress && !logger.path.empty();
+    const bool idle = !failure && !progress && !staging() && !logger.path.empty();
     int path_x = S(right) - text_width(dc, app.small, logger.path);
-    if (path_x < S(left+160)) path_x = S(left+160);
+    if (path_x < S(left+252)) path_x = S(left+252);
     {
         G::Graphics g(dc);
         g.SetSmoothingMode(G::SmoothingModeAntiAlias);
@@ -673,14 +676,14 @@ void paint_activity(HDC dc) {
         }
         if (idle) icon(g, Icon::Folder, path_x-S(22), S(top+14), S(15), p.muted);
     }
-    text(dc, app.mid, p.text, L"Activity", area(left+28, top, left+147, top+43), left_text);
+    text(dc, app.mid, p.text, L"Activity", area(left+28, top, left+103, top+43), left_text);
     if (idle) {
         text(dc, app.small, p.muted, logger.path, {path_x, S(top), S(right), S(top+43)},
              DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_PATH_ELLIPSIS);
         return;
     }
     text(dc, app.button, status, app.bundle.ok ? app.status : app.bundle.problem,
-         area(left+148, top, right-(progress ? 60 : 0), top+43), right_text);
+         area(left+232, top, right-(progress ? 60 : 0), top+43), right_text);
     if (progress)
         text(dc, app.button, progress_ink, format(L"%d%%", app.permille/10),
              area(right-58, top, right, top+43), right_text);
@@ -789,7 +792,8 @@ void draw_button(const DRAWITEMSTRUCT *di) {
                 if (selected || hot) round_rect(g, inner, S(9), selected ? p.card : mix(p.track, p.card, .55f));
                 if (selected) ink = p.accent;
             } else {
-                symbol = id == ID_STAGE ? Icon::Activity : id == ID_RESCAN ? Icon::Rescan : id == ID_BLE ? Icon::Activity :
+                symbol = id == ID_COPY_LOG ? (!wcscmp(label, L"Copied") ? Icon::Check : Icon::Copy) :
+                         id == ID_STAGE ? Icon::Activity : id == ID_RESCAN ? Icon::Rescan : id == ID_BLE ? Icon::Activity :
                          id == ID_RGB_ON ? Icon::Sun : id == ID_RGB_OFF ? Icon::Moon : Icon::Help;
                 bool rgb = !disabled && (id == ID_RGB_ON || id == ID_RGB_OFF);
                 if (rgb) ink = p.accent;
@@ -847,6 +851,7 @@ void layout_children() {
     place(app.stage_button, area(right-460, kBleTop+79, right-330, kBleTop+121));
     place(app.install, area(right-320, kBleTop+79, right-150, kBleTop+121));
     place(app.radio_bt, area(right-140, kBleTop+79, right, kBleTop+121));
+    place(app.copy_log, area(kMargin+122, kLogTop+5, kMargin+238, kLogTop+37));
     place(app.log, area(kMargin+20, kLogTop+53, kWidth-kMargin-20, kLogBottom-8));
     SendMessageW(app.log, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(0, S(4)));
     update_log_scrollbar();
@@ -874,7 +879,29 @@ void refresh() {
     for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button, app.install, app.radio_bt}) InvalidateRect(w, nullptr, FALSE);
 }
 
+// Keep the full Activity transcript independently of the bounded edit
+// control. Raw HID traces stay in the local diagnostic file.
+bool copy_activity() {
+    if (app.activity.empty()) return false;
+    size_t bytes = (app.activity.size()+1)*sizeof(wchar_t);
+    HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!data) return false;
+    void *dst = GlobalLock(data);
+    if (!dst) { GlobalFree(data); return false; }
+    memcpy(dst, app.activity.c_str(), bytes);
+    GlobalUnlock(data);
+    bool copied = false;
+    if (OpenClipboard(app.window)) {
+        copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data);
+        CloseClipboard();
+    }
+    if (!copied) GlobalFree(data);
+    return copied;
+}
+
 void append_log(const std::wstring &line) {
+    if (!app.activity.empty()) app.activity += L"\r\n";
+    app.activity += line;
     int length = GetWindowTextLengthW(app.log);
     if (length > 60000) {
         SendMessageW(app.log, EM_SETSEL, 0, 20000);
@@ -1208,8 +1235,9 @@ void stage_action(BluetoothAction action = BluetoothAction::Stage) {
     app.last_ble = {};
     app.stage_tone = Tone::Info;
     app.stage_receiving = false;
-    app.stage_note = L"Checking the keyboard and signing key…";
-    set_status(install || radio ? L"Checking installed version" : L"Starting staging test", Tone::Info, 0);
+    app.stage_note = L"Finding the paired keyboard…";
+    logger.write(K1_LOG_INFO, install ? "Starting Keyboard via BT." : radio ? "Starting Radio via BT." : "Starting Stage test.");
+    set_status(L"Finding the paired keyboard", Tone::Info, -1);
     start_job(JOB_BLE);
 }
 
@@ -1337,6 +1365,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.stage_button = make_button(hwnd, ID_STAGE, L"Stage test");
             app.install = make_button(hwnd, ID_INSTALL, L"Keyboard via BT");
             app.radio_bt = make_button(hwnd, ID_RADIO_BT, L"Radio via BT");
+            app.copy_log = make_button(hwnd, ID_COPY_LOG, L"Copy log");
             app.log = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                                       0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_LOG, GetModuleHandleW(nullptr), nullptr);
             apply_theme();
@@ -1359,6 +1388,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_TIMER:
             if (wp == TIMER_SCAN) scan();
+            if (wp == TIMER_COPY) {
+                KillTimer(hwnd, TIMER_COPY);
+                SetWindowTextW(app.copy_log,L"Copy log");
+                InvalidateRect(app.copy_log,nullptr,FALSE);
+            }
             return 0;
         case WM_DEVICECHANGE:
             SetTimer(hwnd, TIMER_SCAN, 1000, nullptr);
@@ -1376,6 +1410,34 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_K1_OPEN_BLE:
             if (app.job != JOB_BLE || app.preview || !lp) return E_ACCESSDENIED;
             return open_ble_on_ui(lp);
+        case WM_K1_STEP: {
+            if (!staging() || app.pause_stage) return 0;
+            const unsigned done = LOWORD(lp), total = HIWORD(lp);
+            std::wstring status;
+            switch ((k1_update_step)wp) {
+                case K1_FIND:     status = L"Finding the paired keyboard"; break;
+                case K1_SERVICES: status = L"Discovering Bluetooth services"; break;
+                case K1_IDENTITY: status = L"Checking keyboard identity"; break;
+                case K1_WAKE:     status = L"Waking the keyboard over Bluetooth"; break;
+                case K1_READY:    status = L"Checking installed firmware"; break;
+                case K1_DIGEST:   status = format(L"Checking running image · %u of %u", done, total); break;
+                case K1_SIGN:     status = L"Signing the update"; break;
+                case K1_POWER:    status = L"Checking battery and transfer readiness"; break;
+                case K1_HEADER:   status = format(L"Authorizing update · %u of %u blocks", done, total); break;
+                case K1_ACCEPTED: status = L"Update authorized"; break;
+                default: return 0;
+            }
+            // The first pass on B authorizes return to A. Its progress
+            // must not hide the subsequent upload from the wired slot.
+            app.stage_receiving = false;
+            app.stage_note = wp == K1_WAKE ? L"Waiting for a fresh reply from the keyboard." :
+                             wp == K1_POWER ? L"Checking power before writing any data." :
+                             wp == K1_HEADER ? L"Sending the signed update header." :
+                             L"Checking the paired keyboard…";
+            set_status(status, Tone::Info, -1);
+            refresh();
+            return 0;
+        }
         case WM_APP_RESTART:
             if (radio_installing()) {
                 app.stage_receiving = false;
@@ -1393,7 +1455,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (staging() && lp > 0 && wp <= (WPARAM)lp) {
                 std::wstring label = wp == (WPARAM)lp ? L"Verifying from keyboard storage" :
                     L"Received " + grouped(wp) + L" / " + grouped(lp) + L" bytes";
-                set_status(label, Tone::Info, (int)(wp*990/lp));
+                // Only count metadata after the receiver accepts both signatures.
+                const uint64_t header = K1_HEADER_BYTES;
+                set_status(label, Tone::Info, (int)((wp+header)*990/(lp+header)));
                 if (!app.pause_stage && !app.stage_receiving) {
                     app.stage_receiving = true;
                     app.stage_note = installing() ? L"Writing verified pages to Slot B." :
@@ -1407,7 +1471,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             auto *result = reinterpret_cast<BluetoothResult *>(lp);
             if (staging()) {
                 app.stage_note = widen(result->message);
-                bool paused = app.pause_stage && result->message.find("Paused.") == 0;
+                bool paused = app.pause_stage == 1 && !result->ble_ok;
+                if (paused) app.stage_note = L"Paused. Resume when ready.";
                 bool resume = !result->ble_ok && (paused || app.stage_receiving) && app.pause_stage != 2;
                 app.resume_stage = app.action == BluetoothAction::Stage && resume;
                 app.resume_radio = radio_installing() && resume;
@@ -1437,6 +1502,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wp)) {
+                case ID_COPY_LOG:
+                    SetWindowTextW(app.copy_log, copy_activity() ? L"Copied" : L"Retry copy");
+                    InvalidateRect(app.copy_log,nullptr,FALSE);
+                    SetTimer(hwnd, TIMER_COPY, 2000, nullptr);
+                    break;
                 case ID_STAGE: if (!staging() || app.action == BluetoothAction::Stage) stage_action(); break;
                 case ID_RADIO_BT: if (!staging() || radio_installing()) stage_action(BluetoothAction::Radio); break;
                 case ID_INSTALL:
@@ -1561,7 +1631,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
 #ifdef K1_PREVIEW
     preview_state(command_line ? command_line : L"");
     if (command_line && wcsstr(command_line, L"--check")) {
-        int result = check_preview() ? 0 : 1;
+        int result = check_preview() && (!wcsstr(command_line,L"--check-copy") || check_copy()) ? 0 : 1;
         DestroyWindow(hwnd);
         return result;
     }

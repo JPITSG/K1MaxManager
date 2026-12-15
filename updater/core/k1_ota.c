@@ -2,13 +2,16 @@
 // Phase 5 sender. A transport ACK is never proof of a successful install.
 #include "k1_ota.h"
 #include "../../firmware/k1max_ansi_rgb/app/radio_install.h"
+#include "../../firmware/k1max_ansi_rgb/app/stage_release.h"
 #include <stdio.h>
 #include <string.h>
+
+_Static_assert(K1_HEADER_BYTES == sizeof(ota_metadata), "Header progress size");
 
 static const char paused[] = "Paused. Resume to continue from verified flash.";
 static const char interrupted[] = "Transfer interrupted. Reconnect and resume.";
 static const char rollback[] = "Startup failed. Slot A recovered. Save the log and use USB.";
-static const char no_reply[] = "No update reply. Check BT and set up wireless updates via USB.";
+static const char no_reply[] = "No keyboard reply. Check the BT slot, tap Shift once and retry.";
 static const char no_key[] = "Signing key mismatch. Use the original Windows account or set up via USB.";
 static const char unknown[] = "Restart unconfirmed. Reconnect and check again.";
 
@@ -43,7 +46,13 @@ static void log_line(sender *s, const char *line) {
     s->io->log(s->io->ctx, K1_LOG_INFO, line);
 }
 
+static void step(sender *s, k1_update_step what, unsigned done, unsigned total) {
+    if (s->job->step) s->job->step(s->job->session,what,done,total);
+}
+
 static bool sign_image(sender *s, unsigned base) {
+    step(s,K1_SIGN,0,0);
+    log_line(s,"Signing the update header and page hashes.");
     const k1_stage_job *t = &s->job->transfer;
     ota_metadata *m = &s->meta;
     k1_candidate h = {"K1SLOT4", 0x3434, 0x0A10, K1_ALTERNATE, (uint32_t)t->size,
@@ -51,7 +60,7 @@ static bool sign_image(sender *s, unsigned base) {
     if (s->radio) {
         memcpy(h.tag,s->dry_run ? "K1RAD6T" : "K1RAD6I",8);
         h.link=0;
-        h.version=31;
+        h.version=32;
     }
     k1_sha256(t->image, t->size, h.hash);
     memcpy(m->ticket, &h, sizeof(h));
@@ -96,19 +105,29 @@ static int receive(sender *s, unsigned *cursor) {
 
 static int query(sender *s, unsigned op, unsigned *value) {
     fresh(s);
+    bool wake = op==OTA_INFO;
     for (unsigned i=0; i<8; ++i) {
-        if (!send_frame(s, op)) return -1;
-        s->io->sleep_ms(s->io->ctx, i ? 160 : 60);
-        int status = receive(s,value);
-        if (status) return status;
+        if (s->job->transfer.pause(s->job->transfer.ctx)) return -1;
+        if (wake && i==2) log_line(s,"Still waiting for the keyboard. Sending another read-only wake request.");
+        if (send_frame(s, op)) {
+            s->io->sleep_ms(s->io->ctx, i ? 160 : 60);
+            int status = receive(s,value);
+            if (status>0 || (!wake && status<0)) return status;
+        } else if (!wake) return -1;
+        // Never replay an activation request. The read-only INFO command
+        // is safe to retry when the first link operation loses its reply.
+        if (wake) s->io->sleep_ms(s->io->ctx, 250);
     }
     return 0;
 }
 
 static int info(sender *s, unsigned *version) {
+    step(s,K1_WAKE,0,0);
+    log_line(s,"BLE: requesting a fresh keyboard version and slot.");
     int status = query(s, OTA_INFO, version);
     if (status == OTA_A || status == OTA_B || status == OTA_ROLLBACK || status == OTA_TRIAL) {
         if (!*version || *version > 9999) return -1;
+        step(s,K1_READY,0,0);
         char line[120];
         snprintf(line, sizeof(line), "STM32: running %u.%u.%u in slot %c%s.", *version/100,
                  *version/10%10, *version%10, status == OTA_B || status == OTA_TRIAL ? 'B' : 'A',
@@ -124,6 +143,8 @@ static const char *confirm_running(sender *s, int slot) {
     else if (slot == OTA_B) k1_sha256(s->job->transfer.image, s->job->transfer.size, expected);
     else memcpy(expected,s->job->factory_hash,32);
     for (unsigned i=0; i<16; ++i) {
+        if (s->job->transfer.pause(s->job->transfer.ctx)) return paused;
+        step(s,K1_DIGEST,i+1,16);
         unsigned word = 0;
         if (query(s,OTA_DIGEST+i,&word) != OTA_MATCH) return "Cannot read the running image hash. Check again.";
         actual[i*2] = (uint8_t)word;
@@ -138,12 +159,31 @@ static const char *confirm_running(sender *s, int slot) {
 static const char *upload(sender *s, bool leaving) {
     const k1_stage_job *job = &s->job->transfer;
     unsigned next = 0;
-    int status = query(s, s->radio ? RF_BEGIN : OTA_BEGIN, &next);
+    int status = 0;
+    step(s,K1_POWER,0,0);
+    log_line(s,"STM32: checking power and transfer readiness.");
+    for (unsigned i=0; i<6; ++i) {
+        if (job->pause(job->ctx)) return paused;
+        status = query(s, s->radio ? RF_BEGIN : OTA_BEGIN, &next);
+        if (status!=STAGE_POWER && status!=OTA_RF_POWER) break;
+        // After STOP the first battery sample may have expired. Recheck
+        // readiness only, with a new session ID and the original thresholds.
+        if (!i) log_line(s,"Waiting for a fresh battery reading or stable power.");
+        if (i<5) s->io->sleep_ms(s->io->ctx,700);
+    }
     if (status <= 0) return no_reply;
     if (status != OTA_NEXT || next != OTA_FIRST) return reason(status);
     unsigned end = ota_end((unsigned)job->size), sent = next, stalled = 0;
+    step(s,K1_HEADER,0,OTA_DATA-OTA_FIRST);
+    log_line(s,"BLE: sending signed metadata for keyboard authorization.");
     while (next < end) {
         if (stalled >= 24) return interrupted;
+        if (stalled==3 || stalled==12) {
+            char line[112];
+            snprintf(line,sizeof(line),"BLE: waiting for %s block %u (retry %u).",
+                     next<OTA_DATA ? "header" : "image",next<OTA_DATA?next-OTA_FIRST:next-OTA_DATA,stalled);
+            log_line(s,line);
+        }
         unsigned limit = next + (stalled ? 1 : 8);
         unsigned boundary = next < OTA_DATA ? OTA_DATA : next + 64 - (next-OTA_DATA)%64;
         if (limit > boundary) limit = boundary;
@@ -161,17 +201,30 @@ static const char *upload(sender *s, bool leaving) {
         if (status < 0) return interrupted;
         ++stalled;
         if (!status) continue;
-        if (status == OTA_LEAVE_B && leaving && sent == OTA_DATA && cursor == OTA_DATA) return NULL;
+        if (status == OTA_LEAVE_B && leaving && sent == OTA_DATA && cursor == OTA_DATA) {
+            log_line(s,"STM32: newer release authorized by Slot B.");
+            return NULL;
+        }
         if (status != OTA_NEXT) return reason(status);
         if (cursor <= next) continue;
         bool resume = next < OTA_DATA && sent == OTA_DATA && cursor >= OTA_DATA;
         if (cursor > end || (cursor > sent && !resume) ||
             (resume && (leaving || (cursor != end && (cursor-OTA_DATA)%64)))) return "Unexpected update cursor.";
+        if (cursor<OTA_DATA) {
+            step(s,K1_HEADER,cursor-OTA_FIRST,OTA_DATA-OTA_FIRST);
+            if (next==OTA_FIRST || (cursor-OTA_FIRST)/64 != (next-OTA_FIRST)/64) {
+                char line[96];
+                snprintf(line,sizeof(line),"STM32: header blocks acknowledged %u/%u.",cursor-OTA_FIRST,OTA_DATA-OTA_FIRST);
+                log_line(s,line);
+            }
+        }
+        if (next==OTA_DATA && cursor>OTA_DATA) log_line(s,"STM32: first image blocks acknowledged.");
         stalled = 0;
         next = cursor;
         if (next >= OTA_DATA) {
             unsigned bytes = next == end ? (unsigned)job->size : (next-OTA_DATA)*16;
             if (resume) {
+                step(s,K1_ACCEPTED,0,0);
                 char line[112];
                 snprintf(line,sizeof(line),"STM32: signatures accepted. %u of %u bytes already verified.",bytes,(unsigned)job->size);
                 log_line(s,line);
@@ -225,7 +278,7 @@ static const char *restart(sender *s, bool leaving, unsigned expected) {
 }
 
 const char *k1_ble_install(const k1_ble_io *io, const char *radio, const uint8_t nonce[4], const k1_ota_job *job) {
-    if (strcmp(radio,"0.3.0") && strcmp(radio,"0.3.1")) return "Wireless updates require radio 0.3.0 or 0.3.1.";
+    if (strcmp(radio,"0.3.0") && strcmp(radio,"0.3.1") && strcmp(radio,K1_STAGE_VERSION)) return "Wireless updates require radio 0.3.0, 0.3.1 or 0.3.2.";
     if (!job || !job->factory_hash || !job->confirmed_slot || !job->transfer.image || job->transfer.size <= 1024 || job->transfer.size > K1_SLOT_SIZE ||
         !job->generation || job->generation > 9999) return "Invalid wireless keyboard image.";
     *job->confirmed_slot = 0;
@@ -233,7 +286,7 @@ const char *k1_ble_install(const k1_ble_io *io, const char *radio, const uint8_t
     memcpy(s.id, nonce, 4);
     unsigned current = 0, base = 0;
     int slot = info(&s, &current);
-    if (slot <= 0) return no_reply;
+    if (slot <= 0) return job->transfer.pause(job->transfer.ctx) ? paused : no_reply;
     if (slot != OTA_A && slot != OTA_B && slot != OTA_ROLLBACK) return reason(slot);
     if (current == job->generation && slot != OTA_ROLLBACK) return confirm_running(&s,slot);
     if (current >= job->generation) return reason(OTA_OLD);
@@ -271,7 +324,7 @@ static const char *radio_result(unsigned result) {
 
 const char *k1_ble_radio(const k1_ble_io *io,const char *radio,const uint8_t nonce[4],const k1_ota_job *job,
                          const uint8_t alternate_hash[32],bool dry_run,bool (*newest)(void *ctx)) {
-    if (strcmp(radio,"0.3.0") && strcmp(radio,"0.3.1")) return "Radio 0.3.0 is required first.";
+    if (strcmp(radio,"0.3.0") && strcmp(radio,"0.3.1") && strcmp(radio,K1_STAGE_VERSION)) return "Radio 0.3.0 is required first.";
     if (!job || !job->transfer.image || job->transfer.size<=RF_FLASH || job->transfer.size>RF_FLASH+RF_RAM ||
         !alternate_hash || !job->factory_hash || !job->confirmed_slot || !newest) return "Invalid radio package.";
     *job->confirmed_slot=0;
@@ -279,18 +332,19 @@ const char *k1_ble_radio(const k1_ble_io *io,const char *radio,const uint8_t non
     memcpy(s.id,nonce,4);
     unsigned current=0;
     int slot=info(&s,&current);
+    if (slot<=0) return job->transfer.pause(job->transfer.ctx) ? paused : no_reply;
     if ((slot!=OTA_A && slot!=OTA_B) || current!=job->generation)
         return "Install the bundled keyboard via BT first.";
     const char *error=confirm_running(&s,slot);
     if (error) return error;
-    if (!dry_run && !strcmp(radio,"0.3.1")) {
-        log_line(&s,"Radio 0.3.1 is already running. No installation requested.");
+    if (!dry_run && !strcmp(radio,K1_STAGE_VERSION)) {
+        log_line(&s,"Radio " K1_STAGE_VERSION " is already running. No installation requested.");
         return NULL;
     }
     unsigned base;
     int status=query(&s,OTA_BASE,&base);
     if (status!=OTA_BASE_OK) return status>0 ? reason(status) : no_reply;
-    if (!sign_image(&s,30)) return "Cannot sign the radio transfer with the enrolled Windows key.";
+    if (!sign_image(&s,30+(unsigned)(radio[4]-'0'))) return "Cannot sign the radio transfer with the enrolled Windows key.";
     error=upload(&s,false);
     if (error || dry_run) return error;
     if (!job->activate(job->transfer.ctx)) return paused;
@@ -328,7 +382,7 @@ const char *k1_ble_radio(const k1_ble_io *io,const char *radio,const uint8_t non
         log_line(&s,line);
         error=radio_result(result-OTA_RF_REPLY);
         if (error) return error;
-        if (blocks!=(99588+15)/16 || !newest(job->session))
+        if (blocks!=(K1_STAGE_BYTES+15)/16 || !newest(job->session))
             return "Radio version or block count unconfirmed. Check via USB.";
         unsigned version=0;
         if (info(&s,&version)!=slot || version!=current) return "Keyboard changed during radio update.";

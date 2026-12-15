@@ -57,7 +57,8 @@ static unsigned prepare(const ota_device *dev) {
     if (h.vid != 0x3434 || h.pid != 0x0A10 || h.format != 1) return STAGE_TARGET;
     if (update.radio) {
         if ((memcmp(h.tag,"K1RAD6I",8) && memcmp(h.tag,"K1RAD6T",8)) ||
-            h.link || h.base_version!=30 || h.version!=31 ||
+            h.link || h.version!=32 || (h.base_version!=30 && h.base_version!=31 &&
+            !(h.base_version==32 && !memcmp(h.tag,"K1RAD6T",8))) ||
             h.length<=RF_FLASH || h.length>RF_FLASH+RF_RAM) return STAGE_TARGET;
     } else {
         if (memcmp(h.tag, "K1SLOT4", 8) || h.link != K1_ALTERNATE || h.base_version != dev->policy->version ||
@@ -148,7 +149,9 @@ static unsigned accept(const ota_device *dev, unsigned index, const uint8_t *dat
         if (!update.radio || !update.checked || memcmp(update.manifest.ticket,"K1RAD6I",8)) return STAGE_ORDER;
         if (!fallback_ok(dev) || !signed_by(dev->key,update.manifest.ticket)) return OTA_BAD_A;
         if (verify(dev)!=OTA_CHECKED) return STAGE_HASH;
-        rf_schedule(dev,update.length,update.manifest.ticket+32,update.id);
+        k1_candidate ticket;
+        memcpy(&ticket,update.manifest.ticket,sizeof(ticket));
+        rf_schedule(dev,update.length,ticket.hash,update.id,ticket.base_version);
         return OTA_RF_START;
     }
     if (index == OTA_RETURN) {

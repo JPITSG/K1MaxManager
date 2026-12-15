@@ -36,7 +36,7 @@ class RadioInstallTests(unittest.TestCase):
                 return header+subprocess.check_output(['openssl','dgst','-sha256','-sign','/dev/stdin',d/'header'],input=key)
             for tag in ('install','test'):
                 header=struct.pack('<8sHHIIIII32s',b'K1RAD6I' if tag=='install' else b'K1RAD6T',
-                                   0x3434,0x0A10,0,len(data),31,30,1,boot.digest(data))
+                                   0x3434,0x0A10,0,len(data),32,31,1,boot.digest(data))
                 packet=sign(header)+b''.join(boot.digest(data[i:i+1024]) for i in range(0,len(data),1024)).ljust(3072,b'\0')
                 (d/tag).write_bytes(packet+sign(b'K1PAGE5\0'+header[8:32]+boot.digest(packet)))
             core=ROOT/'updater/core'

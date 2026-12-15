@@ -160,15 +160,23 @@ class VendorRadioTests(unittest.TestCase):
         cpu.ram[0x844150] = cpu.ram[0x844158] = 0
 
     def test_indexed_radio_install(self):
-        # Exercise the installed 0.3.0 receive path against the 0.3.1 file.
+        # Exercise the installed 0.3.1 receive path against the 0.3.2 file.
         # Enter at the indexed DFU boundary and model the flash peripheral.
         cpu = self.rgb_device()
         image = cpu.code
-        original = bytearray(image)
+        base = radio.EXTENSION + len(radio.EXTENSION_CODE)
+        previous, edits, _ = sleep.build(base, update_wake=False)
+        original = bytearray(image[:base]) + previous
+        for offset, before, _ in radio.SLEEP_EDITS:
+            original[offset:offset+len(before)] = before
+        for offset, _, after in edits:
+            original[offset:offset+len(after)] = after
         for offset in radio.VERSION_OFFSETS:
-            original[offset:offset+5] = b"0.3.0"
-        original[-4:] = (zlib.crc32(original[:-4]) ^ 0xFFFFFFFF).to_bytes(4, "little")
-        self.assertEqual(radio.sha256(original), "194799e4447365167cc343d662296b7f74a558d69f13ce4aa9bad30cf66048fc")
+            original[offset:offset+5] = b"0.3.1"
+        original.extend(b"\xff" * (-len(original) % 16))
+        original[0x18:0x1C] = (len(original)+4).to_bytes(4, "little")
+        original.extend((zlib.crc32(original) ^ 0xFFFFFFFF).to_bytes(4, "little"))
+        self.assertEqual(radio.sha256(original), "af241cc6cec188fc3cd4654143c0215a7221191c2086a940b8e13ba6d6e62e5d")
         cpu.code = original
         cpu.ram[0x8496FA] = cpu.ram[0x8496FB] = 1
         cpu.external[0xDACC] = lambda c: c.r.__setitem__(0, 0)
@@ -204,6 +212,61 @@ class VendorRadioTests(unittest.TestCase):
                 self.assertEqual(exchange(seq, bytes([0x64, 1, block%256])+chunk), expected)
         self.assertEqual(crc, 0xFFFFFFFF)
         self.assertEqual(exchange(31, bytes([0x65])+bytes(8)), bytes([0xA3, 31, 0x65, 0, 0]))
+
+    def test_update_wakes_idle_link_without_hid(self):
+        # The real encrypted write and SPI-read ISR run before the next
+        # power-policy pass. No key report changes the vendor idle flag.
+        cpu = self.rgb_device()
+        cpu.external[0xCF2C] = lambda c: None
+        cpu.external[0x11C68] = lambda c: setattr(c, 'latency', c.r[0])
+        cpu.external[0x11C80] = lambda c: setattr(c, 'mask', c.r[0])
+        cpu.ram[0x84471C] = 1
+
+        def policy(tick, expected):
+            cpu.write(0x800740, tick & 0xFFFFFFFF, 4)
+            cpu.latency = cpu.mask = -1
+            self.call(cpu, radio.SLEEP_LABELS['policy'])
+            self.assertEqual((cpu.latency, cpu.mask), (expected, 3))
+            self.assertEqual(cpu.ram[0x84471C], 1)
+
+        def write(tick):
+            cpu.write(0x800740, tick & 0xFFFFFFFF, 4)
+            packet = bytes.fromhex("d3 01 00 ff 01 02 03 04") + b"K1-UPDATE-V5"
+            self.assertEqual(self.rgb_att(cpu, 0x52, packet), b'')
+            self.assertEqual(cpu.read(0x847F0F, 4), 0x004E00A2)
+            self.call(cpu, 0xE90)
+
+        start = 0xFE000000
+        policy(start, 30)
+        write(start)
+        policy(start, 0)
+        policy(start + 48_000_000, 0)  # across tick wrap
+        write(start + 48_000_000)
+        policy(start + 96_000_000, 0)
+        policy(start + 160_000_000, 30)
+        policy(start, 30)  # expiry also clears the stamp
+        self.rgb_att(cpu, 0x52, b"K1L\1abcd")
+        self.call(cpu, 0xE90)
+        policy(start, 30)
+
+    def test_update_stamp_requires_valid_encrypted_link(self):
+        packet = bytes.fromhex("d3 01 00 ff 01 02 03 04") + b"K1-UPDATE-V5"
+        for addr, value in ((sleep.PHASE, 1), (0x84462C, 0), (0x8496FA, 1), (0x84527E, 0)):
+            cpu = self.rgb_device()
+            cpu.ram[addr] = value
+            self.rgb_att(cpu, 0x52, packet)
+            self.assertEqual(cpu.ram[sleep.UPDATE_STAMP], 0)
+        cpu = self.rgb_device()
+        for bad in (packet[:-1], b"X"+packet[1:]):
+            self.rgb_att(cpu, 0x52, bad)
+            self.assertEqual(cpu.ram[sleep.UPDATE_STAMP], 0)
+        # A busy shared bus can drop the initial write. Retain active
+        # latency for the retry even at tick zero, without overwriting SPI.
+        cpu.write(0x800740, 0, 4)
+        cpu.ram[0x847C01] = 2
+        self.rgb_att(cpu, 0x52, packet)
+        self.assertEqual(cpu.ram[sleep.UPDATE_STAMP], 1)
+        self.assertEqual(cpu.read(0x847F00, 64), 0)
 
     def test_stage_transport(self):
         cpu = self.rgb_device()

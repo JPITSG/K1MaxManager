@@ -16,6 +16,7 @@ static ota_device dev;
 static uint8_t ack[8],seq,pending[64],latest[64],prior[64],last_seq;
 static unsigned size,frames,requests,acklen,duplicate,enters,exits,blocks,offset,activations,reads,session;
 static uint32_t now,running;
+static unsigned wake_drops,stale_samples;
 static bool power,online,pausing,activated,testing,loading;
 static enum { CLEAN,LOSS,DROP_APPLY,SHORT_READ,OLD_MODEL,BAD_PROTOCOL,BAD_ACK,BAD_CRC,NO_SPI,
               REJECT_VERIFY,LOST_ACTIVATE,OLD_VERSION,WRONG_BLE,NO_LINK,INVALID_TICKET,
@@ -66,7 +67,7 @@ static bool send_spi(uint8_t *p,uint8_t n,bool need_ack,uint8_t sn) {
         case 0x60:
             assert(n==1);++reads;
             memcpy(pending+3,fault==OLD_MODEL?"OTHER__":"KCH_KB1",7);
-            memcpy(pending+15,activated && fault!=OLD_VERSION?"0.3.1":"0.3.0",5);
+            memcpy(pending+15,activated && fault!=OLD_VERSION?"0.3.2":"0.3.1",5);
             acklen=fault==SHORT_READ?19:44;
             break;
         case 0x61:
@@ -100,12 +101,12 @@ static bool send_spi(uint8_t *p,uint8_t n,bool need_ack,uint8_t sn) {
             break;
         }
         case 0x65:
-            assert(n==9 && running==0 && offset==sizeof(raw) && blocks==6225);
+            assert(n==9 && running==0 && offset==sizeof(raw) && blocks==(sizeof(raw)+15)/16);
             for (unsigned i=1;i<n;++i) assert(!p[i]);
             pending[3]=fault==REJECT_VERIFY;
             acklen=4;break;
         case 0x66:
-            assert(n==1 && fault!=REJECT_VERIFY && !activations && running==0 && blocks==6225);
+            assert(n==1 && fault!=REJECT_VERIFY && !activations && running==0 && blocks==(sizeof(raw)+15)/16);
             ++activations;activated=true;
             if (fault==LOST_ACTIVATE) acklen=0;
             break;
@@ -132,12 +133,16 @@ static bool write_ble(void *ctx,const uint8_t *in,unsigned n) {
     uint8_t data[20],reply[8];
     memcpy(data,in,n);
     unsigned index=stage_index(in);
+    if (index==OTA_INFO && wake_drops) { --wake_drops; return false; }
+    bool stale=index==RF_BEGIN && stale_samples;
+    if (stale) { --stale_samples; power=false; }
     if (fault==LOSS && frames%103==0) return true;
     if (fault==INVALID_TICKET && index==OTA_FIRST+5) data[8]^=1;
     if (fault==CORRUPT_IMAGE && index==OTA_VERIFY) slot[RF_TAIL+40]^=1;
     if (fault==BAD_TOKEN && index==RF_TOKEN) { data[6]^=1; }
     if (rf_busy()) return false;
     if (ota_receive(&dev,data,reply)) memcpy(ack,reply,8);
+    if (stale) power=true;
     if (index==RF_APPLY) {
         ++requests;
         if (fault==DROP_APPLY) return false;
@@ -172,10 +177,10 @@ static const char *run(bool dry) {
     activated=loading=pausing=false;
     now=UINT32_MAX-900;
     running=UINT32_MAX;
-    dev.generation=fault==KEYBOARD_OLD?6:7;
+    dev.generation=fault==KEYBOARD_OLD?7:8;
     k1_ble_io io={NULL,read_ble,write_ble,wait_ble,log_ble,NULL};
-    k1_ota_job job={{packed,size,NULL,paused,report},7,NULL,sign_stub,activate,reconnect,policy.a_hash,&slot_name};
-    const char *err=k1_ble_radio(&io,"0.3.0",nonce,&job,policy.b_hash,dry,newest);
+    k1_ota_job job={{packed,size,NULL,paused,report},8,NULL,sign_stub,activate,reconnect,policy.a_hash,&slot_name,NULL};
+    const char *err=k1_ble_radio(&io,"0.3.1",nonce,&job,policy.b_hash,dry,newest);
     assert(online && !rf_busy() && enters==exits && !memcmp(safe,slot,sizeof(safe)));
     if (!err) assert(slot_name=='B');
     if (dry && !err) {
@@ -206,8 +211,10 @@ int main(int argc,char **argv) {
     assert(load(argv[7],&tickets[1],sizeof(tickets[1]))==sizeof(tickets[1]));
     memcpy(&policy,factory+0x3F00,sizeof(policy));
     policy.owner=1;
-    dev=(ota_device){&policy,&owner,factory+0x8000,slot,7,true};
+    dev=(ota_device){&policy,&owner,factory+0x8000,slot,8,true};
+    wake_drops=2; stale_samples=2;
     fault=PAUSED; assert(run(true) && !enters && !requests);
+    assert(!wake_drops && !stale_samples && pausing);
     fault=LOSS; assert(!run(true) && !enters && !requests);
     assert(!memcmp(slot+RF_TAIL,packed,RF_FLASH));
     // Even internally consistent packed bytes must decode to the pinned
@@ -242,5 +249,5 @@ int main(int argc,char **argv) {
             if (fault==CORRUPT_IMAGE) slot[RF_TAIL+40]^=1;
         }
     }
-    puts("Radio OTA: verified staging, 6225 SPI frames, timeout, retry, duplicate, rollback guards and reconnection PASS");
+    puts("Radio OTA: verified staging, all SPI frames, timeout, retry, duplicate, rollback guards and reconnection PASS");
 }

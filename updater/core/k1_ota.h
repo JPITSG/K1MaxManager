@@ -11,6 +11,13 @@ extern "C" {
 typedef bool (*k1_sign_header)(void *ctx, const uint8_t header[64], uint8_t signature[256]);
 bool k1_enroll(uint8_t *factory, size_t size, const uint8_t modulus_be[256], k1_sign_header sign, void *ctx);
 
+enum { K1_HEADER_BYTES = 3712 };
+
+typedef enum {
+    K1_FIND, K1_SERVICES, K1_IDENTITY, K1_WAKE, K1_READY, K1_DIGEST, K1_SIGN,
+    K1_POWER, K1_HEADER, K1_ACCEPTED
+} k1_update_step;
+
 typedef struct {
     k1_stage_job transfer;
     uint16_t generation;
@@ -22,6 +29,7 @@ typedef struct {
     bool (*reconnect)(void *ctx);
     const uint8_t *factory_hash;
     char *confirmed_slot;
+    void (*step)(void *session, k1_update_step step, unsigned done, unsigned total);
 } k1_ota_job;
 
 // Supply the compressed resource in job->transfer. newest() reflects the

@@ -2,7 +2,7 @@
 
 The keyboard MCU and its LKBT51 Bluetooth/2.4 GHz module run separate firmware. The keyboard now requests **86,400 seconds (24 hours)**. This requires the patched radio image described here; the same keyboard build requests 43,200 seconds on an unmodified 0.2.2 radio. No keepalive keystrokes are generated. MCU STOP and RGB sleep remain independent.
 
-The current image is **0.3.1**, retaining [wireless staging](wireless-staging.md), Bluetooth RGB, the [0.2.8 READY correction](caps-lock-recovery.md) and the ordinary suspend restored by [0.2.7 after idle wake failures with experimental retention](idle-recovery.md). This is an experimental, version-specific binary modification. Instruction-level tests and image checks pass; 0.3.1 awaits installation and physical verification. Earlier versions passed transfer, activation and running-version verification on a physical K1 Max; see [the updater diagnosis](radio-updater.md). Battery savings and 24-hour connected retention are not yet measured. Host Bluetooth policy, link loss and battery protection can still end a connection earlier.
+The current image is **0.3.2**, retaining [wireless staging](wireless-staging.md), Bluetooth RGB, the [0.2.8 READY correction](caps-lock-recovery.md) and the ordinary suspend restored by [0.2.7 after idle wake failures with experimental retention](idle-recovery.md). This is an experimental, version-specific binary modification. Instruction-level tests and image checks pass; 0.3.2 awaits installation and physical verification. Earlier versions passed transfer, activation and running-version verification on a physical K1 Max; see [the updater diagnosis](radio-updater.md). Battery savings and 24-hour connected retention are not yet measured. Host Bluetooth policy, link loss and battery protection can still end a connection earlier.
 
 ## Reproduce the images
 
@@ -26,7 +26,7 @@ The script uses only Python's standard library, accepts no other input hash, ref
 | Image | Bytes | SHA-256 |
 |---|---:|---|
 | [Original Keychron 0.2.2](https://cdn.shopify.com/s/files/1/0059/0630/1017/files/keychron_spi_tmode_fw0.2.2_2505221606.bin) | 98,468 | `7207a5cdc7e339d5852aa3f03d70f179b5e0999c7722123e4bbeca898976e025` |
-| `dist/keychron_spi_tmode_fw0.3.1_idle24h.bin` | 99,588 | `af241cc6cec188fc3cd4654143c0215a7221191c2086a940b8e13ba6d6e62e5d` |
+| `dist/keychron_spi_tmode_fw0.3.2_idle24h.bin` | 99,652 | `27e7afd0542a6315f5ec00f628adb4a0573e9441a840677248de6a1e64865f48` |
 
 The generated radio manifest records both identities, source URL, encoding and hardware-validation status. The keyboard manifest records the required radio hash. Packaging includes both images' checksums in `dist/SHA256SUMS`; the source archive includes the patcher and tests, not the vendor binary.
 
@@ -46,7 +46,7 @@ The image identifies `TLSR8253F512`, `8258_SPI`, and Telink B85 SDK 3.4.2.4. The
 
 | File offset | Change |
 |---|---|
-| `0x18` | Update the little-endian image-length word from 98,468 to 99,588. |
+| `0x18` | Update the little-endian image-length word from 98,468 to 99,652. |
 | `0xCC3C`–`0xCC4B` | Replace the original timeout getter with a literal-address jump to the appended helper, preserving its return address. |
 | `0xCD8A`–`0xCD95` | Replace the inlined timeout load with a call to that getter, restore the threshold/elapsed registers and retain the original unsigned comparison and following branches. |
 | `0x17AF6`–`0x17B07` | Update the existing 2B12 attribute permission, value length, value pointer and write callback. Preserve the UUID. |
@@ -79,7 +79,7 @@ config_address:
     .word   0x008441d4
 ```
 
-The timeout helper instructions use only caller-clobbered registers and do not use the stack. The inline caller already saves its return address. The timeout clock constants and configuration storage are preserved. The current custom build reports **0.3.1**, based on vendor **0.2.2**, and adds the separately documented sleep/wake changes. It is not a vendor release. The patch replaces the five-byte ASCII version at three fixed offsets without changing field lengths or terminators:
+The timeout helper instructions use only caller-clobbered registers and do not use the stack. The inline caller already saves its return address. The timeout clock constants and configuration storage are preserved. The current custom build reports **0.3.2**, based on vendor **0.2.2**, and adds the separately documented sleep/wake changes. It is not a vendor release. The patch replaces the five-byte ASCII version at three fixed offsets without changing field lengths or terminators:
 
 | Offset | Version consumer |
 |---|---|
@@ -87,7 +87,7 @@ The timeout helper instructions use only caller-clobbered registers and do not u
 | `0x16E34` | Module information and version replies, references at `0x9FD0` and `0xC294` |
 | `0x16EF9` | `KCFWID` image identity, tag `0x02` (length 5) |
 
-The checksum covers these edits too. After flashing, power-cycle the keyboard and use the Windows updater's **Rescan** to check that the running radio reports 0.3.1. That distinguishes this build from the original 0.2.2; use the published hash to distinguish it from any other image reporting 0.3.1. Updater readback remains a hardware acceptance check.
+The checksum covers these edits too. After flashing, power-cycle the keyboard and use the Windows updater's **Rescan** to check that the running radio reports 0.3.2. That distinguishes this build from the original 0.2.2; use the published hash to distinguish it from any other image reporting 0.3.2. Updater readback remains a hardware acceptance check.
 
 ## Validation and installation boundary
 

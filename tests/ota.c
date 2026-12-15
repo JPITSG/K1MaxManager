@@ -15,6 +15,7 @@ static k1_owner owner;
 static ota_device device;
 static unsigned size, length, target, progress, resets, erases, programmed, frames, retires, restarts;
 static bool pending, powered, pause_requested;
+static unsigned wake_drops, stale_samples;
 static enum { NORMAL, LOST, PAUSE, FAIL_PAGE, BAD_SIG, BAD_TABLE, BAD_IMAGE, TAMPER, BAD_COMMIT,
               REVERT, OFFLINE, WRONG, LOW, DROP_COMMIT, STALE, STOP_ACTIVATION, REJECT_ERASE,
               HOLD_TRIAL, BAD_VECTOR, INVALID_PROGRESS, WRONG_HASH, NO_ACTIVATE } scenario;
@@ -110,6 +111,12 @@ static bool write_ble(void *ctx,const uint8_t *data,unsigned n) {
     uint8_t p[20];
     memcpy(p,data,20);
     unsigned index=stage_index(p);
+    if (index==OTA_INFO && wake_drops) { --wake_drops; return false; }
+    bool stale=index==OTA_BEGIN && stale_samples;
+    if (stale) {
+        --stale_samples;
+        powered=false;
+    }
     if (scenario==LOST && frames%97==0) return true;
     if (scenario==BAD_SIG && index==OTA_FIRST+4) p[6]^=1;
     if (scenario==BAD_TABLE && index==OTA_FIRST+23) p[6]^=1;
@@ -121,6 +128,7 @@ static bool write_ble(void *ctx,const uint8_t *data,unsigned n) {
     if (pending) return false;
     uint8_t reply[8];
     if (ota_receive(&device,p,reply)) memcpy(ack,reply,8);
+    if (stale) powered=true;
     if (scenario==WRONG_HASH && index==OTA_DIGEST+11) ack[2]^=1;
     if (scenario==INVALID_PROGRESS && index==OTA_FIRST+7) stage_set_index(ack,OTA_DATA+13);
     if (scenario==DROP_COMMIT && index==OTA_APPLY) return false;
@@ -140,7 +148,7 @@ static const char *run(void) {
     uint8_t nonce[4]={1,2,3,(uint8_t)frames};
     k1_ble_io io={NULL,read_ble,write_ble,advance,log_line,NULL};
     char confirmed=0;
-    k1_ota_job job={{image,length,NULL,pause_now,report},target,NULL,sign_stub,activate,reconnect,policy.a_hash,&confirmed};
+    k1_ota_job job={{image,length,NULL,pause_now,report},target,NULL,sign_stub,activate,reconnect,policy.a_hash,&confirmed,NULL};
     pause_requested=false;
     const char *err=k1_ble_install(&io,"0.3.0",nonce,&job);
     assert(err ? !confirmed : confirmed==(device.alternate ? 'B' : 'A'));
@@ -191,6 +199,8 @@ int main(int argc,char **argv) {
     scenario=NORMAL;
     target=policy.version+1;
     policy.owner=1;
+    init(); wake_drops=2; stale_samples=2;
+    assert(!run() && !wake_drops && !stale_samples && device.alternate && erases==1);
     init(); device.slot=NULL; assert(run() && !erases);
     init(); powered=false; assert(run() && !erases && !programmed);
     init(); factory[0x8800]^=1; original[0x8800]^=1;

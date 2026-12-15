@@ -12,8 +12,8 @@ using System.Security.Cryptography;
 using System.Diagnostics;
 using Microsoft.Win32.SafeHandles;
 class KeychronRadioUpdate {
- const string ReviewedVersion = "0.3.1";
- const string ReviewedSha256 = "af241cc6cec188fc3cd4654143c0215a7221191c2086a940b8e13ba6d6e62e5d";
+ const string ReviewedVersion = "0.3.2";
+ const string ReviewedSha256 = "27e7afd0542a6315f5ec00f628adb4a0573e9441a840677248de6a1e64865f48";
  [StructLayout(LayoutKind.Sequential)] struct IFace { public int size; public Guid guid; public int flags; public IntPtr reserved; }
  [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid guid);
  [DllImport("hid.dll")] static extern bool HidD_FlushQueue(SafeFileHandle h);

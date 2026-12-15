@@ -634,7 +634,8 @@ static void ble_tests(void) {
     assert(k1_ble_identity(id,7,model,16,(const uint8_t *)"0.2.9",5));
     assert(k1_ble_identity(id,7,model,16,(const uint8_t *)"0.3.0",5));
     assert(k1_ble_identity(id,7,model,16,(const uint8_t *)"0.3.1",5));
-    assert(!k1_ble_identity(id,7,model,16,(const uint8_t *)"0.3.2",5));
+    assert(k1_ble_identity(id,7,model,16,(const uint8_t *)"0.3.2",5));
+    assert(!k1_ble_identity(id,7,model,16,(const uint8_t *)"0.3.3",5));
     for (int i=0; i<5; ++i) {
         uint8_t wrong[7]; memcpy(wrong,id,7); wrong[i] ^= 1;
         assert(!k1_ble_identity(wrong,7,model,15,rev,5));
