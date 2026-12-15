@@ -11,7 +11,9 @@
 | 5 | Update the keyboard wirelessly | Install a verified staged image, reboot, reconnect and verify the running version. |
 | 6 | Update the radio from the keyboard | The STM32 installs a staged radio image over SPI while Bluetooth is down, then verifies activation and reconnection. |
 
-Only Phase 1 is implemented. Windows discovery and identity reads succeeded on a physical K1 Max. Writes and independent observations still need a device check. The 256 KiB linker map leaves a potential 128 KiB staging sector. Later phases need to confirm the chip capacity and explicitly reserve flash. No space is reserved and no image data is transferred by the Bluetooth test.
+Only Phase 1 is implemented. The user [reported 2/2 for both Bluetooth runs](validation.md) on a physical K1 Max, including the cable-free test. The separate USB bridge count was not reported.
+
+The 256 KiB linker map leaves a potential 128 KiB staging sector. Later phases need to confirm the chip capacity and explicitly reserve flash. No space is reserved and no image data is transferred by the Bluetooth test.
 
 ## Phase 1 on a keyboard
 

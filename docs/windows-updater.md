@@ -69,4 +69,4 @@ On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` 
 
 ## Verification status
 
-The redesigned interface passed device-free checks under Wine. This revision still needs testing on Windows with a physical keyboard, including display scaling and both update flows. The radio protocol itself is the one previously verified with the C# updater.
+The redesigned interface passed device-free checks under Wine. The user reported [successful Bluetooth tests](validation.md) with and without USB on Windows. Display scaling and both flash operations still need separate checks on this revision. The radio protocol itself is the one previously verified with the C# updater.

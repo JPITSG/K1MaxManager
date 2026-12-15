@@ -8,7 +8,7 @@ Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle
 
 Both images install from Windows with one executable, `K1MaxUpdater.exe`, which embeds them and shows the installed and bundled versions before flashing; see [the Windows updater](docs/windows-updater.md). The keyboard firmware is versioned from **0.0.1** (USB device version) and the radio continues from **0.2.8**; [AGENTS.md](AGENTS.md) defines the bump-build-commit workflow.
 
-The Windows app also has a [Bluetooth link test](docs/bluetooth-link.md). It checks two temporary values over Bluetooth, with an optional independent check over USB. Physical validation is pending. Firmware installation still uses USB.
+The Windows app also has a [Bluetooth link test](docs/bluetooth-link.md). It checks two temporary values over Bluetooth, with an optional independent check over USB. The user reported 2/2 over Bluetooth both with USB attached and on battery. Firmware installation still uses USB.
 
 The keyboard also has [bounded, keypress-driven reconnect recovery](docs/reconnect-recovery.md) when a radio attempt ends in sleep or its final notification is missed. The retry deadline continues through MCU STOP; ordinary connected use adds no periodic work. This correction requires only the keyboard image and keeps custom radio 0.2.8.
 
