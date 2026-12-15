@@ -62,7 +62,10 @@ static int read_report(k1_bridge *b, uint8_t report[K1_REPORT_SIZE], int64_t tim
         fail(b, K1_EFAIL, "USB read from the keyboard failed");
         return -1;
     }
-    if (n > 0) trace(b, "RX", report, (unsigned)n);
+    // A 0x6D response may contain the flash UID, including on late replies.
+    if (n >= 10 && report[1] == 3 && report[2] == 0xAA && report[3] == 0x57 && report[9] == 0x6D)
+        note(b, K1_LOG_TRACE, "RX 0x6D (radio identity omitted)");
+    else if (n > 0) trace(b, "RX", report, (unsigned)n);
     return n;
 }
 

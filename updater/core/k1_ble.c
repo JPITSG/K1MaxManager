@@ -20,6 +20,20 @@ static void seal(uint8_t frame[K1_BLE_SIZE]) {
     for (unsigned i = 0; i < 4; ++i) frame[16+i] = (uint8_t)(crc >> (8*i));
 }
 
+// On cold boot the radio places its flash model and unique ID in this
+// characteristic. Only the model word can be temporarily replaced. The
+// supported values are the nine little-endian entries at 0x8490D4.
+static bool flash_identity(const uint8_t *value) {
+    static const uint32_t models[] = {
+        0x0013325E, 0x0014325E, 0x001060C8, 0x001360C8, 0x001460C8,
+        0x011460C8, 0x00134051, 0x00136085, 0x001360EB,
+    };
+    uint32_t id = value[0] | value[1] << 8 | value[2] << 16 | (uint32_t)value[3] << 24;
+    for (size_t i = 0; i < sizeof(models)/sizeof(models[0]); ++i)
+        if (id == models[i]) return true;
+    return false;
+}
+
 static bool available(const uint8_t value[K1_BLE_SIZE]) {
     // A previous run may have been interrupted between writing and restoring.
     uint8_t check[K1_BLE_SIZE] = {0};
@@ -47,16 +61,37 @@ k1_ble_result k1_ble_test(const k1_ble_io *io, const uint8_t nonce[K1_BLE_NONCE]
     k1_ble_result result = {0};
     uint8_t original[K1_BLE_SIZE], frame[K1_BLE_SIZE] = {'K', '1', 1, 1}, previous[K1_BLE_SIZE];
     int n = io->read(io->ctx, original);
-    if (n != K1_BLE_SIZE || !available(original)) {
-        result.error = n < 0 ? "Cannot read the Bluetooth test value" :
-                       n != K1_BLE_SIZE ? "Unexpected Bluetooth value size. No write sent." :
-                       "Bluetooth value already in use. No write sent.";
+    if (n != K1_BLE_SIZE) {
+        result.error = n < 0 ? "Cannot read the Bluetooth test value" : "Unexpected Bluetooth value size. No write sent.";
+        return result;
+    }
+    unsigned length = K1_BLE_SIZE;
+    if (flash_identity(original)) {
+        uint8_t again[K1_BLE_SIZE];
+        io->sleep_ms(io->ctx, 100);
+        if (io->read(io->ctx, again) != K1_BLE_SIZE || memcmp(original, again, sizeof(again))) {
+            result.error = "Radio identity changed or could not be rechecked. No write sent.";
+            return result;
+        }
+        length = K1_BLE_PREFIX;
+        memcpy(frame, original, sizeof(frame));
+        io->log(io->ctx, K1_LOG_INFO, "BLE: recognized radio ID. Testing only the first 4 bytes of its RAM copy.");
+    } else if (available(original)) {
+        memcpy(frame+6, nonce, K1_BLE_NONCE);
+        if (!memcmp(frame+6, original+6, K1_BLE_NONCE)) frame[6] ^= 1;
+    } else {
+        // Report only a possible model code, never the trailing unique ID.
+        if (original[3] <= 1) {
+            char line[96];
+            snprintf(line, sizeof(line), "BLE: unknown model prefix %02X %02X %02X %02X. Remaining bytes private.",
+                     original[0], original[1], original[2], original[3]);
+            io->log(io->ctx, K1_LOG_INFO, line);
+        }
+        result.error = "Unrecognized Bluetooth value. No write sent.";
         return result;
     }
     io->log(io->ctx, K1_LOG_INFO, "BLE: read 20 bytes from the radio. Starting two round trips.");
     memcpy(previous, original, sizeof(previous));
-    memcpy(frame+6, nonce, K1_BLE_NONCE);
-    if (!memcmp(frame+6, original+6, K1_BLE_NONCE)) frame[6] ^= 1;
     for (unsigned i = 1; i <= K1_BLE_ROUNDS; ++i) {
         if (i > 1) {
             uint8_t latest[K1_BLE_SIZE];
@@ -65,10 +100,17 @@ k1_ble_result k1_ble_test(const k1_ble_io *io, const uint8_t nonce[K1_BLE_NONCE]
                 break;
             }
         }
-        frame[4] = (uint8_t)i;
-        seal(frame);
+        if (length == K1_BLE_PREFIX) {
+            // Reserve the high two bits for disjoint rounds. Neither pattern
+            // can be an original model word, even if the RNG repeats.
+            memcpy(frame, nonce + (i-1)*K1_BLE_PREFIX, K1_BLE_PREFIX);
+            frame[3] = (frame[3] & 0x3F) | (i == 1 ? 0x80 : 0xC0);
+        } else {
+            frame[4] = (uint8_t)i;
+            seal(frame);
+        }
         result.write_attempted = true;
-        if (!io->write(io->ctx, frame)) {
+        if (!io->write(io->ctx, frame, length)) {
             result.error = "Bluetooth test write failed";
             break;
         }
@@ -94,10 +136,10 @@ k1_ble_result k1_ble_test(const k1_ble_io *io, const uint8_t nonce[K1_BLE_NONCE]
     if (io->read(io->ctx, current) == K1_BLE_SIZE) {
         if (!memcmp(current, original, sizeof(current))) result.restored = true;
         else if (!memcmp(current, frame, sizeof(current)) || !memcmp(current, previous, sizeof(current)))
-            result.restored = io->write(io->ctx, original) && matches(io, original, current);
+            result.restored = io->write(io->ctx, original, length) && matches(io, original, current);
     }
     io->log(io->ctx, K1_LOG_INFO, result.restored ? "BLE: original radio value verified."
-                                                  : "BLE: could not verify restoration. Reconnect and retry.");
+                                                  : "BLE: restoration unconfirmed. Power-cycle the keyboard before retrying.");
     if (!result.restored && !result.error) result.error = "Could not verify restoration of the radio value";
     return result;
 }

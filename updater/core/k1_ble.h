@@ -7,13 +7,13 @@
 extern "C" {
 #endif
 
-enum { K1_BLE_SIZE = 20, K1_BLE_NONCE = 10, K1_BLE_ROUNDS = 2 };
+enum { K1_BLE_SIZE = 20, K1_BLE_PREFIX = 4, K1_BLE_NONCE = 10, K1_BLE_ROUNDS = 2 };
 
 typedef struct {
     void *ctx;
     /* Each read must come from the peripheral. Returns the byte count, or -1. */
     int (*read)(void *ctx, uint8_t value[K1_BLE_SIZE]);
-    bool (*write)(void *ctx, const uint8_t value[K1_BLE_SIZE]);
+    bool (*write)(void *ctx, const uint8_t *value, unsigned length);
     void (*sleep_ms)(void *ctx, unsigned ms);
     void (*log)(void *ctx, int level, const char *message);
     /* Optional independent observation over USB, never used for BLE readback. */

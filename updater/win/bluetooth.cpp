@@ -218,16 +218,16 @@ std::vector<uint8_t> read_value(G::IGattCharacteristic *item, const char *where)
     return {data, data+size};
 }
 
-void write_value(G::IGattCharacteristic *item, const uint8_t *frame) {
+void write_value(G::IGattCharacteristic *item, const uint8_t *frame, unsigned length) {
     auto buffers = factory<S::IBufferFactory>(L"Windows.Storage.Streams.Buffer");
     ComPtr<S::IBuffer> buffer;
-    check(buffers->Create(K1_BLE_SIZE, &buffer), "Allocate test data");
+    check(buffers->Create(length, &buffer), "Allocate test data");
     ComPtr<IBufferByteAccess> bytes;
     check(buffer.As(&bytes), "Prepare test data");
     BYTE *data;
     check(bytes->Buffer(&data), "Prepare test data");
-    memcpy(data, frame, K1_BLE_SIZE);
-    check(buffer->put_Length(K1_BLE_SIZE), "Prepare test data");
+    memcpy(data, frame, length);
+    check(buffer->put_Length(length), "Prepare test data");
     Op<G::GattCommunicationStatus> op;
     check(item->WriteValueWithOptionAsync(buffer.Get(), G::GattWriteOption_WriteWithoutResponse, &op), "Write 2B15");
     G::GattCommunicationStatus status;
@@ -255,10 +255,10 @@ int receive(void *ctx, uint8_t *value) {
     }
 }
 
-bool transmit(void *ctx, const uint8_t *value) {
+bool transmit(void *ctx, const uint8_t *value, unsigned length) {
     auto &s = *static_cast<Session *>(ctx);
     try {
-        write_value(s.mailbox.Get(), value);
+        write_value(s.mailbox.Get(), value, length);
         return true;
     } catch (const Failure &e) {
         s.log(e.message);

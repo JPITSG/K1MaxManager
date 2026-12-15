@@ -550,6 +550,7 @@ typedef struct {
     int writes, reads;
     int lose_write, fail_write, disconnect, short_read, conflict;
     uint8_t captured[3][20];
+    unsigned sizes[3];
 } ble_sim;
 
 static int ble_read(void *ctx, uint8_t *out) {
@@ -561,11 +562,12 @@ static int ble_read(void *ctx, uint8_t *out) {
     return s->short_read == n ? 19 : 20;
 }
 
-static bool ble_write(void *ctx, const uint8_t *frame) {
+static bool ble_write(void *ctx, const uint8_t *frame, unsigned length) {
     ble_sim *s = ctx;
-    assert(s->writes < 3);
-    memcpy(s->captured[s->writes++], frame, 20);
-    if (s->lose_write != s->writes) memcpy(s->radio->mailbox, frame, 20);
+    assert(s->writes < 3 && (length == 4 || length == 20));
+    s->sizes[s->writes] = length;
+    memcpy(s->captured[s->writes++], frame, length);
+    if (s->lose_write != s->writes) memcpy(s->radio->mailbox, frame, length);
     return s->writes != s->fail_write;
 }
 
@@ -574,11 +576,17 @@ static bool ble_observe(void *ctx, const uint8_t *expected) {
     return k1_bridge_check_ble(&((ble_sim *)ctx)->bridge, expected) == K1_OK;
 }
 
+static void ble_log(void *ctx, int level, const char *message) {
+    (void)ctx; (void)level;
+    assert(!strstr(message, "00 01 02 03 04 05 06 07"));
+    assert(!strstr(message, "RX 00 03 AA 57"));
+}
+
 static k1_ble_result ble_run(ble_sim *s, bool usb) {
     const uint8_t nonce[K1_BLE_NONCE] = {0, 0xAA, 0xFF, 3, 5, 6, 9, 0x57, 0, 0xB2};
-    k1_hid_io hid = {s->radio, sim_write, sim_read, sim_sleep, sim_now, quiet_log, sim_progress};
+    k1_hid_io hid = {s->radio, sim_write, sim_read, sim_sleep, sim_now, ble_log, sim_progress};
     k1_bridge_init(&s->bridge, &hid);
-    k1_ble_io io = {s, ble_read, ble_write, ble_sleep, quiet_log, usb ? ble_observe : NULL};
+    k1_ble_io io = {s, ble_read, ble_write, ble_sleep, ble_log, usb ? ble_observe : NULL};
     k1_ble_result out = k1_ble_test(&io, nonce);
     assert(!s->radio->updates && !s->radio->dfu && !s->radio->resumes && !s->radio->cs_lows);
     assert(!s->radio->blocks_seen && !s->radio->maintenance && !s->radio->verified);
@@ -595,8 +603,50 @@ static void ble_tests(void) {
         assert(!k1_ble_identity(wrong,7,model,15,rev,5));
     }
 
+    // Cold boot populates handle 30 with a flash model and a 16-byte UID.
+    uint8_t initial[20] = {0x5E, 0x32, 0x14, 0};
+    for (unsigned i=4; i<20; ++i) initial[i] = (uint8_t)(i-4);
     ble_sim s = {.radio=radio_reset()};
-    k1_ble_result out = ble_run(&s, true);
+    k1_ble_result out;
+    const uint32_t ids[] = {0x13325E,0x14325E,0x1060C8,0x1360C8,0x1460C8,0x11460C8,0x134051,0x136085,0x1360EB};
+    for (unsigned i=0; i<sizeof(ids)/sizeof(ids[0]); ++i) {
+        put32(initial,ids[i]);
+        for (int usb=0; usb<=1; ++usb) {
+            s=(ble_sim){.radio=radio_reset()};
+            memcpy(s.radio->mailbox,initial,20);
+            out=ble_run(&s,usb);
+            assert(!out.error && out.rounds==2 && out.restored && out.observations==(usb ? 2u : 0u));
+            assert(s.writes==3 && s.sizes[0]==4 && s.sizes[1]==4 && s.sizes[2]==4);
+            assert(memcmp(s.captured[0],s.captured[1],4) && !memcmp(s.captured[2],initial,4));
+            assert(!memcmp(s.radio->mailbox,initial,20));
+        }
+    }
+    // A changed identity or a short recheck must stop before any writes.
+    s=(ble_sim){.radio=radio_reset(),.conflict=2};
+    memcpy(s.radio->mailbox,initial,20);
+    out=ble_run(&s,true);
+    assert(out.error && !s.writes && !s.radio->observed);
+    s=(ble_sim){.radio=radio_reset(),.short_read=2};
+    memcpy(s.radio->mailbox,initial,20);
+    out=ble_run(&s,false);
+    assert(out.error && !s.writes);
+    // Changed tail during a test belongs to another writer. No cleanup write.
+    s=(ble_sim){.radio=radio_reset(),.conflict=3};
+    memcpy(s.radio->mailbox,initial,20);
+    out=ble_run(&s,true);
+    assert(out.error && !out.restored && s.writes==1 && s.sizes[0]==4);
+    s=(ble_sim){.radio=radio_reset(),.fail_write=2};
+    memcpy(s.radio->mailbox,initial,20);
+    out=ble_run(&s,true);
+    assert(out.error && out.restored && s.writes==3 && s.sizes[2]==4 && !memcmp(s.radio->mailbox,initial,20));
+    s=(ble_sim){.radio=radio_reset()};
+    memcpy(s.radio->mailbox,initial,20);
+    s.radio->mailbox[0]^=1; // Unlisted flash model.
+    out=ble_run(&s,true);
+    assert(out.error && !out.write_attempted && !s.writes);
+
+    s=(ble_sim){.radio=radio_reset()};
+    out = ble_run(&s, true);
     assert(!out.error && out.rounds==2 && out.restored && out.observations==2);
     assert(s.writes==3 && s.radio->observed==2 && memcmp(s.captured[0],s.captured[1],20));
     assert(!memcmp(s.captured[2], (uint8_t[20]){0},20));

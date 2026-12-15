@@ -48,7 +48,10 @@ class KeychronRadioUpdate {
    if(timeout<0)timeout=0;
    byte[] b=new byte[33]; var ar=stream.BeginRead(b,0,b.Length,null,null);
    if(!ar.AsyncWaitHandle.WaitOne(timeout)) { CancelIoEx(handle,IntPtr.Zero); try { stream.EndRead(ar); } catch(IOException) {} catch(OperationCanceledException) {} return null; }
-   int n=stream.EndRead(ar); Array.Resize(ref b,n); Log("RX "+Hex(b)); return b;
+   int n=stream.EndRead(ar); Array.Resize(ref b,n);
+   if(n>=10 && b[1]==3 && b[2]==0xAA && b[3]==0x57 && b[9]==0x6D)Log("RX 0x6D (radio identity omitted)");
+   else Log("RX "+Hex(b));
+   return b;
  }
  static void Command(byte[] payload, bool ack, bool retry=false) {
    if(payload.Length>25)throw new ArgumentException("Command too large for raw HID");

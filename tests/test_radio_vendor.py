@@ -85,8 +85,24 @@ class VendorRadioTests(unittest.TestCase):
             self.assertEqual(att(0x0A, handle=handle), response)
             self.assertEqual(cpu.read(response+2, 2), 1+len(expected))
             self.assertEqual(cpu.read(response+7, len(expected)), int.from_bytes(expected, 'little'))
-        for sample in (bytes(range(20)), bytes(reversed(range(20))), bytes(20)):
-            self.assertEqual(att(0x52, sample), 0)  # ATT Write Command
+        # On cold boot r5 points at 0x844118. Execute the actual call site
+        # and flash-ID routine. Only the flash peripheral is modeled.
+        mid = bytes.fromhex("5e 32 14")
+        uid = bytes(range(16))
+        def flash_read(c):
+            data = {0x9F: mid, 0x4B: uid}[c.r[0]]
+            self.assertEqual(c.read(c.r[13]+4, 4), len(data))
+            c.write(c.read(c.r[13], 4), int.from_bytes(data, 'little'), len(data))
+        cpu.external[0x1A68] = flash_read
+        cpu.r[5] = cpu.read(0x1420, 4)
+        cpu.run(0x1162, {0x116E})
+        initial = mid + b'\0' + uid
+        self.assertEqual(cpu.read(value(30), 20).to_bytes(20, 'little'), initial)
+        self.assertEqual(att(0x0A), response)
+        self.assertEqual(cpu.read(response+7, 20).to_bytes(20, 'little'), initial)
+        for sent in (b'K1a1', b'K1b2', initial[:4], bytes(range(20)), bytes(reversed(range(20))), bytes(20)):
+            self.assertEqual(att(0x52, sent), 0)  # ATT Write Command
+            sample = sent + initial[len(sent):]
             self.assertEqual(att(0x0A), response)  # ATT Read Request
             self.assertEqual(cpu.read(response+2, 2), 21)
             self.assertEqual(cpu.read(response+6, 1), 0x0B)

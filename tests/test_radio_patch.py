@@ -122,6 +122,10 @@ class TC32:
                 value = self.r[s]
                 self.r[d] = (-value) & 0xFFFFFFFF
                 self.zero, self.carry = self.r[d] == 0, value == 0
+            elif op & 0xFFC0 == 0x0180:  # subtract with carry (SBC)
+                value = self.r[d] - self.r[s] - int(not self.carry)
+                self.r[d] = value & 0xFFFFFFFF
+                self.zero, self.carry = self.r[d] == 0, value >= 0
             elif op & 0xFFC0 == 0x0140:
                 value = self.r[d] + self.r[s] + int(self.carry)
                 self.r[d] = value & 0xFFFFFFFF
