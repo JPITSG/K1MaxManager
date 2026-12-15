@@ -1,6 +1,45 @@
+# Local AI-agent instructions and settings stay on the build machine
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+.claude/
+.codex/
+.cursor/
+.aider*
+
+# Pinned dependencies, environments and build output (recreated by the scripts)
 .deps/
 .venv/
 build/
 dist/
 __pycache__/
 *.pyc
+
+# Firmware images and executables are build products. Never commit the
+# vendor radio firmware: the patcher downloads and verifies it locally.
+*.bin
+*.dfu
+*.elf
+*.hex
+*.map
+*.exe
+*.dll
+*.o
+*.obj
+
+# Local configuration, credentials and logs
+.env
+.env.*
+deploy.json
+*.pem
+*.key
+*.log
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db

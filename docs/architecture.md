@@ -52,7 +52,7 @@ Battery request timing uses wrap-safe MCU ticks and runs only in an eligible wir
 
 ## K1 Max Manager
 
-`updater/core` is portable C: STM32 DfuSe flashing (erase, address-pointer writes, full read-back, leave), the radio maintenance protocol ported from `scripts/KeychronRadioUpdate.cs`, and image/version checks. `updater/win` is the Win32 front end and USB access. `scripts/build_updater.py` embeds the current images and their identities as resources and links one static executable. The keyboard version is QMK `usb.device_version` (USB bcdDevice); the radio version is `REPORTED_VERSION` in `scripts/patch_radio.py`. See [the updater guide](windows-updater.md) and [AGENTS.md](../AGENTS.md) for the versioning workflow.
+`updater/core` is portable C: STM32 DfuSe flashing (erase, address-pointer writes, full read-back, leave), the radio maintenance protocol ported from `scripts/KeychronRadioUpdate.cs`, and image/version checks. `updater/win` is the Win32 front end and USB access. `scripts/build_updater.py` embeds the current images and their identities as resources and links one static executable. The keyboard version is QMK `usb.device_version` (USB bcdDevice); the radio version is `REPORTED_VERSION` in `scripts/patch_radio.py`. See [the updater guide](windows-updater.md) and [versions and releases](#versions-and-releases).
 
 The [Bluetooth link test](bluetooth-link.md) is a separate, user-initiated worker job. `updater/win/bluetooth.cpp` handles Windows Runtime discovery and GATT I/O. `updater/core/k1_ble.c` checks the target identity, compares both round trips and restores the original value. `k1_bridge_check_ble` independently reads the value via the existing raw HID bridge when eligible. A test and a flash cannot run together.
 
@@ -65,6 +65,20 @@ Change policy in `app/policy.h`, controls in `app/lighting.c`, visual hints in `
 `dependencies.lock.json` pins the source ABI and submodules. `requirements-build.txt` pins Python tools. The lock's `source_date_epoch` also determines QMK/VIA's EEPROM validity date; keep it stable across compatible builds so remaps survive. Change it deliberately for an incompatible EEPROM schema and document the migration. Exact `.bin` reproducibility requires the same toolchain; ELF/map paths may differ across machines.
 
 CI pins the public Arm GNU Toolchain 13.2.Rel1 archive and verifies Arm's published checksum before extraction. Local builds accept a compiler selected through `--toolchain`, `ARM_TOOLCHAIN`, or `PATH`, and GNU Make through `MAKE`. The build entry point clears inherited compiler flags/search paths and Make overrides before probing the compiler and invoking QMK. No local reference clone or fixed installation directory is required.
+
+## Versions and releases
+
+Each shipped component has its own version. Increase the changed component's version by 0.0.1:
+
+- **Keyboard:** `usb.device_version` in `firmware/k1max_ansi_rgb/keyboard.json`, for any change to `firmware/`, `patches/`, `dependencies.lock.json` or the VIA definition.
+- **Radio:** `REPORTED_VERSION` in `scripts/patch_radio.py`, for any change to the emitted radio image (`patch_radio.py`, `radio_sleep.py`).
+- **Lighting Service:** `updater/service/VERSION`, for any change to the service executable, including the shared code it uses.
+
+Manager-only changes, documentation and tests need no version change. Minor and patch versions are single digits, because QMK reports the keyboard version as the USB bcdDevice and the radio stores five ASCII bytes at fixed offsets. The radio's major version is also one digit. An increment carries over: 0.0.9 → 0.1.0 and 0.9.9 → 1.0.0.
+
+After any version change, run `./build.sh` and then `python3 scripts/build_updater.py`. Check that the build's final line reports the new version. `build_updater.py` refuses stale or mismatched images. `patch_radio.py` is a keyboard build input, so rerun `./build.sh` after radio changes too. The keyboard binary itself stays unchanged.
+
+A radio change also needs a newly reviewed identity. Run `python3 scripts/patch_radio.py --download`, or use `--input` with the pinned vendor 0.2.2 image. Copy the reported SHA-256 to `OUTPUT_SHA256` in `patch_radio.py` and to `ReviewedVersion`/`ReviewedSha256` in `scripts/KeychronRadioUpdate.cs`. A test checks that they match. Then rerun the patcher and `./build.sh`. Record each new image identity (bytes, SHA-256 and test result) at the top of [validation](validation.md).
 
 
 ## Independent lighting service

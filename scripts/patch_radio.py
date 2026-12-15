@@ -17,7 +17,7 @@ ORIGINAL_URL = "https://cdn.shopify.com/s/files/1/0059/0630/1017/files/" + ORIGI
 ORIGINAL_SHA256 = "7207a5cdc7e339d5852aa3f03d70f179b5e0999c7722123e4bbeca898976e025"
 ORIGINAL_SIZE = 98468
 ORIGINAL_VERSION = b"0.2.2"
-# Radio version: bump by 0.0.1 for every radio change (see AGENTS.md). Exactly
+# Radio version: bump by 0.0.1 for every radio change (docs/architecture.md). Exactly
 # five ASCII bytes at fixed offsets, so each component is one digit.
 REPORTED_VERSION = b"0.3.2"  # Temporary active latency for encrypted update traffic.
 OUTPUT_NAME = f"keychron_spi_tmode_fw{REPORTED_VERSION.decode()}_idle24h.bin"

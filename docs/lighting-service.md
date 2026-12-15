@@ -87,6 +87,6 @@ Administrator approval is needed for system changes. Manager verifies its embedd
 
 ## Build and deployment
 
-`python3 scripts/build_updater.py` or `make manager` builds the service, embeds it with the firmware and produces the single Manager executable. The service version lives in `updater/service/VERSION`. See [the release workflow](../AGENTS.md). On a configured build machine, `python3 scripts/deploy_manager.py` publishes that verified build to the fixed Program Files destination. It leaves service registration and execution to the user. The deployment script is separate from tests and CI.
+`python3 scripts/build_updater.py` or `make manager` builds the service, embeds it with the firmware and produces the single Manager executable. The service version lives in `updater/service/VERSION`. See [the release workflow](architecture.md#versions-and-releases). On a configured build machine, `python3 scripts/deploy_manager.py` publishes that verified build to the fixed Program Files destination. It leaves service registration and execution to the user. The deployment script is separate from tests and CI.
 
 See [validation](validation.md) for what has been exercised in simulation and what is pending on native Windows.
