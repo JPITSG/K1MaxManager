@@ -1,14 +1,16 @@
 # Solar lighting · Phase 2
 
-**Solar settings** in the top toolbar reads and writes one shared record on the K1 Max ANSI RGB keyboard. Keyboard 0.0.9 adds storage and the Bluetooth protocol. Radio 0.3.2 and Lighting Service 0.0.1 are unchanged. The service still checks connectivity only. Saving settings does not start a schedule or toggle RGB.
+**Solar settings** in the top toolbar reads and writes one shared record on the K1 Max ANSI RGB keyboard. Keyboard 0.0.9 adds storage and the Bluetooth protocol. Radio 0.3.2 is unchanged. [Lighting Service 0.0.2](lighting-service.md#check-synchronization) independently reads this record into memory. Saving settings does not start a schedule or toggle RGB.
 
 ## Test on the keyboard
 
-1. Use the existing enrollment and choose **Keyboard via BT**. Wait for 0.0.9 and the running image verification. Leave the radio and service installed as they are.
+1. Use the existing enrollment and choose **Keyboard via BT**. Wait for 0.0.9 and the running image verification. Skip this step if the keyboard already runs 0.0.9.
 2. Select this PC's BT slot. Open **Solar settings** and wait for the keyboard to respond. A new keyboard record starts empty. If you already have values saved, **Read** reloads them and discards unsaved edits.
 3. Enter approximate latitude, longitude and a signed whole number of seconds. Use up to two decimal places for coordinates, with a decimal point or comma. North and east are positive. South and west are negative.
 4. Choose **Save to keyboard**. Wait for **Saved and verified on the keyboard.** Close Manager, power-cycle the keyboard normally and reconnect. Reopen Manager and **Solar settings**. Check all three values locally. No need to share coordinates.
 5. Optionally select **Clear**, then **Cancel** to keep the record or **Confirm clear** to remove all three values. Read again and check VIA mappings and the saved lighting effect.
+
+With service 0.0.2, **Saved values synced** means the service independently read the same values as the editor’s last verified keyboard snapshot. Unsaved edits stay local to the dialog. A successful save still works if the service is stopped or absent.
 
 The planned schedule uses sunset plus the offset for RGB on and sunrise minus the offset for RGB off. With 3,600 seconds, the evening transition is one hour later and the morning transition one hour earlier. An offset of −3,600 seconds reverses those shifts. Transition calculation and automatic switching are outside this phase.
 

@@ -1,5 +1,16 @@
 # Validation record
 
+[Lighting Service 0.0.2 · Phase 3](lighting-service.md#check-synchronization), 2026-12-15 — **69 test groups passed** with `SANITIZE=1` and Unicorn. The service client ran against the compiled keyboard version and solar receivers with simulated storage. Checks included legacy firmware, zero and signed boundary values, stale and incomplete replies, checksum failure, cancellation, save and clear notifications, invalid records, cache reset and rejection of results overtaken by an edit. No settings write was allowed from the service.
+
+Wine passed 188 dashboard checks in both themes at 96 and 192 DPI. The editor and live panel were checked with synthetic data. A separate local run exercised the worker and named pipe with simulated Bluetooth and server PID lookup. Status queries did not trigger Bluetooth traffic. A clear during an outstanding check discarded the older result. Another harness exercised the embedded service, version, replacement and rollback with simulated service management and directory ownership. Native Windows installation of 0.0.2 and physical synchronization remain pending. Keyboard and radio payloads are unchanged.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Lighting Service | 0.0.2 | 236,032 | `901cd4e6f3c16cae1563739243c67d283fac1620cc23397d430814041d4d3e1d` |
+| K1MaxManager.exe | Keyboard 0.0.9, radio 0.3.2, service 0.0.2 | 1,708,032 | `1036a07876f0ae68f3f57c31581f6d6e37b3d183e3f3733f4905b0c183f2616c` |
+
+Phase 2 hardware result, 2026-12-15 — The user confirmed the keyboard upgrade succeeded after the discovery change and that settings were saved to the keyboard. Whether Windows needed the retry and whether the record survived a power cycle were not reported separately.
+
 [Manager Bluetooth discovery](windows-updater.md#bluetooth-access-during-discovery), 2026-12-15 — During a 0.0.8 to 0.0.9 keyboard update, Windows returned access denied while discovering the vendor characteristics. The radio identity check had succeeded. No update command had been sent. The Lighting Service had previously verified the keyboard. The cause of the Windows refusal is unknown.
 
 **69 test groups passed** with `SANITIZE=1` and Unicorn. The discovery regression reproduced the failure with a single attempt. It covers one recovery, a second denial, changed device or revision, cancellation, and failures during identity, sharing, permission and encryption checks. A separate Wine run exercised the Windows client with simulated WinRT interfaces in ten cases, including both GATT and HRESULT errors. The preview passed 168 display checks. The embedded keyboard, radio and service payloads match the preceding release byte for byte. Physical Bluetooth recovery and the 0.0.9 installation remain unverified.

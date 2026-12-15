@@ -14,8 +14,6 @@ struct Dialog {
     const wchar_t *title;
     std::vector<Section> sections;
     const wchar_t *confirm = nullptr;
-    lighting::Action *selection = nullptr;
-    bool running=false, can_probe=false;
 };
 
 enum { HEADING = 301, BODY };
@@ -44,20 +42,6 @@ void init(HWND hwnd, Dialog &d) {
         y = paragraph(hwnd, BODY, app.body, section.body, x, y+S(6), right-x) + S(21);
     }
     int bh = S(40);
-    if (d.selection) {
-        using lighting::Action;
-        const Action actions[]={Action::Probe,Action::Delayed,d.running ? Action::Stop : Action::Start,
-                                Action::Restart,Action::Update,Action::Remove};
-        const wchar_t *labels[]={L"Check now",L"Check in 15 s",d.running ? L"Stop" : L"Start",
-                                 L"Restart",L"Reinstall",L"Uninstall"};
-        int width=(w-S(64))/3;
-        for (int i=0;i<6;++i) {
-            HWND button=make_button(hwnd,ID_SVC_FIRST+(int)actions[i],labels[i]);
-            MoveWindow(button,S(24)+(i%3)*(width+S(8)),y+(i/3)*(bh+S(8)),width,bh,TRUE);
-            if ((i<2 && !d.can_probe) || (i==3 && !d.running)) EnableWindow(button,FALSE);
-        }
-        y+=2*(bh+S(8))+S(7);
-    }
     HWND cancel = make_button(hwnd, IDCANCEL, d.confirm ? L"Cancel" : L"Close");
     if (d.confirm) {
         HWND confirm = make_button(hwnd, ID_CONFIRM, d.confirm);
@@ -113,12 +97,6 @@ INT_PTR CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             EndDialog(hwnd, IDCANCEL);
             return TRUE;
         case WM_COMMAND:
-            if (d && d->selection && LOWORD(wp)>=ID_SVC_FIRST && LOWORD(wp)<=ID_SVC_LAST &&
-                HIWORD(wp)==BN_CLICKED && lp && (HWND)lp==GetDlgItem(hwnd,LOWORD(wp)) && IsWindowEnabled((HWND)lp)) {
-                *d->selection=(lighting::Action)(LOWORD(wp)-ID_SVC_FIRST);
-                EndDialog(hwnd,IDOK);
-                return TRUE;
-            }
             if (LOWORD(wp) == ID_CONFIRM && d && d->confirm && HIWORD(wp) == BN_CLICKED &&
                 lp && (HWND)lp == GetDlgItem(hwnd, ID_CONFIRM)) {
                 EndDialog(hwnd, ID_CONFIRM);
@@ -159,7 +137,7 @@ void help() {
          L"Use your setup PC and Windows account. Choose Keyboard via BT, then Radio via BT. "
          L"Keep power on during the Bluetooth outage. Stage test checks delivery only."},
         {Icon::Bulb, p.success, L"Lighting service",
-         L"Solar settings stores coordinates and an offset on the keyboard via BT. Manage checks service connectivity. Automatic scheduling is not active yet."},
+         L"Solar settings saves to the keyboard. Open Manage to check the service’s copy in memory. RGB scheduling is not active yet."},
         {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxManager\\logs"},
     }});
 }

@@ -42,7 +42,11 @@ struct DeviceLock {
         DWORD result=WaitForSingleObject(mutex.value, timeout);
         return held=(result==WAIT_OBJECT_0 || result==WAIT_ABANDONED);
     }
-    ~DeviceLock() { if (held) ReleaseMutex(mutex.value); }
+    void release() {
+        if (held) ReleaseMutex(mutex.value);
+        held=false;
+    }
+    ~DeviceLock() { release(); }
 };
 } // namespace lighting
 

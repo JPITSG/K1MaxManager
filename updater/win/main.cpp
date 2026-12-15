@@ -173,7 +173,7 @@ enum class Radio { Unknown, Reading, Known, Failed };
 
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
-    HWND solar_button = nullptr, solar_dialog = nullptr;
+    HWND solar_button = nullptr, solar_dialog = nullptr, service_dialog = nullptr;
     HWND copy_log = nullptr, svc_primary = nullptr, svc_manage = nullptr;
     lighting::Snapshot service;
     bool service_reading = false;
@@ -804,7 +804,13 @@ void draw_button(const DRAWITEMSTRUCT *di) {
                 if (selected) ink = p.accent;
             } else {
                 symbol = id == ID_SOLAR ? Icon::Sun : id == ID_SOLAR_READ ? Icon::Rescan :
-                         id == ID_SOLAR_CLEAR ? Icon::Remove : id == ID_MANAGE ? Icon::Controls : (id>=ID_SVC_FIRST && id<=ID_SVC_LAST) ? Icon::Arrow :
+                         id == ID_SOLAR_CLEAR ? Icon::Remove : id == ID_MANAGE ? Icon::Controls :
+                         id == ID_SVC_FIRST+(int)lighting::Action::Probe ? Icon::Rescan :
+                         id == ID_SVC_FIRST+(int)lighting::Action::Delayed ? Icon::Clock :
+                         id == ID_SVC_FIRST+(int)lighting::Action::Restart ? Icon::Rescan :
+                         id == ID_SVC_FIRST+(int)lighting::Action::Update ? Icon::Upload :
+                         id == ID_SVC_FIRST+(int)lighting::Action::Remove ? Icon::Remove :
+                         (id>=ID_SVC_FIRST && id<=ID_SVC_LAST) ? Icon::Arrow :
                          id == ID_COPY_LOG ? (!wcscmp(label, L"Copied") ? Icon::Check : Icon::Copy) :
                          id == ID_STAGE ? Icon::Activity : id == ID_RESCAN ? Icon::Rescan : id == ID_BLE ? Icon::Activity :
                          id == ID_RGB_ON ? Icon::Sun : id == ID_RGB_OFF ? Icon::Moon : Icon::Help;
@@ -1005,6 +1011,27 @@ void stage_progress(void *ctx, uint32_t done, uint32_t total) {
     PostMessageW(static_cast<Worker *>(ctx)->window, WM_APP_STAGE_PROGRESS, done, total);
 }
 
+// A settings notification contains an operation only. The service must
+// independently pull the keyboard record before it can report a match.
+void notify_service(const k1_solar_job &job,bool verified) {
+    using namespace lighting;
+    Command command=Command::Probe;
+    if (job.action==SOLAR_FETCH) {
+        if (!verified) return;
+        auto current=inspect(Command::Details);
+        bool matches=current.detailed && matches_record(current.info,current.cache,job.value,job.invalid);
+        current.forget_details();
+        if (!current.live || current.info.solar==Solar::Legacy || matches) return;
+    } else if (verified) {
+        command=job.action==SOLAR_WRITE ? Command::Saved : Command::Cleared;
+    }
+    auto service=inspect(command);
+    if (service.live && service.info.solar!=Solar::Legacy)
+        logger.write(K1_LOG_INFO,"Lighting service · Keyboard refresh requested.");
+    else if (service.status==Status::Running && !service.live)
+        logger.write(K1_LOG_INFO,"Lighting service · Refresh unavailable. Use Check Bluetooth to sync.");
+}
+
 DWORD WINAPI worker_main(void *param) {
     Worker *w = static_cast<Worker *>(param);
     lighting::DeviceLock lease;
@@ -1054,6 +1081,9 @@ DWORD WINAPI worker_main(void *param) {
                             w->action == BluetoothAction::Radio ? "Wireless radio: " :
                             w->action == BluetoothAction::Install ? "Wireless update: " : "RGB: ";
         logger.write(K1_LOG_INFO, label + result->message);
+        lease.release();
+        if (w->action==BluetoothAction::Solar) notify_service(w->solar,result->ble_ok);
+        else if (w->action==BluetoothAction::Install && result->ble_ok) lighting::inspect(lighting::Command::Probe);
         if (!PostMessageW(w->window, WM_APP_BLE_DONE, 0, (LPARAM)result)) delete result;
     } else if (w->job == JOB_PROBE) {
         auto *result = new ProbeResult();
@@ -1106,6 +1136,10 @@ DWORD WINAPI worker_main(void *param) {
                 result->message = bridge.error;
             }
             w->hid.close();
+        }
+        if (w->job==JOB_KEYBOARD && result->ok) {
+            lease.release();
+            lighting::inspect(lighting::Command::Delayed);
         }
         if (!PostMessageW(w->window, WM_APP_DONE, 0, (LPARAM)result)) delete result;
     }
@@ -1443,7 +1477,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_TIMER:
             if (wp == TIMER_SCAN) {
-                if (!app.preview && !app.stage_dialog && !busy() && !app.service_reading &&
+                if (!app.preview && (!app.stage_dialog || app.service_dialog || app.solar_dialog) && !busy() && !app.service_reading &&
                     GetTickCount64()>=app.service_poll) service_ui::launch(lighting::Action::Inspect);
                 scan();
             }
@@ -1538,6 +1572,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             auto *result = reinterpret_cast<BluetoothResult *>(lp);
             if (app.action==BluetoothAction::Solar && app.solar_dialog) {
                 app.job=JOB_NONE;
+                app.service.forget_details();
+                app.service_poll=0;
                 SendMessageW(app.solar_dialog,solar_ui::finished,0,(LPARAM)result);
                 SecureZeroMemory(&result->solar,sizeof(result->solar));
             } else if (staging()) {

@@ -12,6 +12,12 @@ struct Snapshot {
     bool automatic = false, live = false;
     DWORD error = 0;
     Report info{};
+    bool detailed = false;
+    Details cache{};
+    void forget_details() {
+        SecureZeroMemory(&cache,sizeof(cache));
+        detailed=false;
+    }
 };
 inline constexpr wchar_t directory[] = L"C:\\Program Files\\K1MaxManager";
 inline constexpr wchar_t binary[] = L"C:\\Program Files\\K1MaxManager\\K1MaxLighting.exe";

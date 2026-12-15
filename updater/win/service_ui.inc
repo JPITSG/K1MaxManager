@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 namespace service_ui {
+constexpr UINT updated=WM_APP+29;
 struct Work {
     HWND window;
     unsigned serial;
     Action action;
+    bool details;
     DWORD error=0;
     lighting::Snapshot result{};
+    ~Work() { result.forget_details(); }
 };
 
 DWORD WINAPI run(void *param) {
@@ -18,15 +21,19 @@ DWORD WINAPI run(void *param) {
         w->error=lighting::elevate(w->window,w->action);
         if (SUCCEEDED(hr)) CoUninitialize();
     }
+    if (w->details && command==lighting::Command::Status) command=lighting::Command::Details;
     w->result=lighting::inspect(command);
-    if (command!=lighting::Command::Status && !w->result.live) w->error=ERROR_PIPE_NOT_CONNECTED;
+    if (command==lighting::Command::Probe || command==lighting::Command::Delayed) {
+        if (!w->result.live) w->error=ERROR_PIPE_NOT_CONNECTED;
+        else if (w->details) w->result=lighting::inspect(lighting::Command::Details);
+    }
     if (!PostMessageW(w->window,WM_SERVICE_REPORT,0,(LPARAM)w)) delete w;
     return 0;
 }
 
 void launch(Action action) {
     if (app.preview || busy()) return;
-    auto w=new Work{app.window,++app.service_serial,action};
+    auto w=new Work{app.window,++app.service_serial,action,app.service_dialog || app.solar_dialog};
     app.service_reading=true;
     if (action!=Action::Inspect) {
         app.job=JOB_SERVICE;
@@ -61,8 +68,11 @@ std::wstring detail() {
 void complete(Work *w) {
     if (w->serial!=app.service_serial) { delete w; return; }
     app.service_reading=false;
-    app.service_poll=GetTickCount64()+2000;
-    auto old=app.service;
+    bool viewing=app.service_dialog || app.solar_dialog;
+    app.service_poll=GetTickCount64()+(viewing ? 800 : 2000);
+    if (!viewing) w->result.forget_details();
+    const auto old=app.service.info;
+    bool changed=app.service.status!=w->result.status || app.service.live!=w->result.live;
     app.service=w->result;
     const auto &s=app.service;
     if (w->action!=Action::Inspect) {
@@ -82,17 +92,20 @@ void complete(Work *w) {
             set_status(line,Tone::Success,-1);
         }
     }
-    if (s.status!=old.status || s.live!=old.live || s.info.state!=old.info.state ||
-        s.info.confirmed!=old.info.confirmed || s.info.error!=old.info.error) {
+    if (changed || s.info.state!=old.state || s.info.confirmed!=old.confirmed ||
+        s.info.error!=old.error || s.info.solar!=old.solar) {
         std::wstring line=L"Lighting service · "+card().pill;
         if (s.live) {
             line+=L" · "+detail();
             if (s.info.state==State::Confirmed) line+=L" · "+verified();
+            if (s.info.solar!=Solar::Legacy) line+=L" · Solar sync · "+sync_status();
         }
         if (s.error) line+=format(L" · Windows error %lu",s.error);
         logger.write(K1_LOG_INFO,narrow_utf8(line));
     }
     delete w;
+    if (app.service_dialog) SendMessageW(app.service_dialog,updated,0,0);
+    if (app.solar_dialog) SendMessageW(app.solar_dialog,updated,0,0);
     refresh();
 }
 
@@ -103,7 +116,7 @@ void perform(Action action) {
         auto heading=std::wstring(lighting::label(action))+L"?";
         auto body=remove ? L"Stop the service, remove its Windows registration and delete K1MaxLighting.exe. Manager and keyboard settings will stay in place." :
                   action==Action::Install ? L"Install the bundled service in C:\\Program Files\\K1MaxManager. It starts automatically with Windows and checks Bluetooth even when Manager is closed." :
-                  action==Action::Update ? L"Replace the installed service with the bundled version and start it again. Manager and both firmware images stay unchanged." :
+                  action==Action::Update ? L"Restart the service with the bundled version. It will read solar settings from your keyboard and keep them in memory only." :
                   action==Action::Stop ? L"Stop independent Bluetooth checks until the service is started again or Windows restarts." :
                   L"Start a new service session and check the paired keyboard. Session statistics will reset.";
         app.stage_dialog=true;
@@ -117,24 +130,5 @@ void perform(Action action) {
     launch(action);
 }
 
-void manage() {
-    if (!installed() || busy() || app.stage_dialog) return;
-    const auto &s=app.service;
-    const auto &r=s.info;
-    bool running=s.status==Status::Running;
-    auto heading=card().pill+L" · "+s.version+(s.automatic ? L" · Automatic" : L" · Manual / disabled");
-    std::wstring timing=s.live ? L"Started   "+timestamp(r.started,true)+L"\nLast attempt   "+timestamp(r.attempted,true)+
-        L"\nLast success   "+timestamp(r.confirmed,true)+L"\nNext check   "+timestamp(r.next,true)+
-        format(L"\nChecks this session   %lu",(unsigned long)r.checks) : L"Session statistics unavailable.";
-    Action selected=Action::Inspect;
-    app.stage_dialog=true;
-    dialogs::show({L"K1 Max Lighting Service",{
-        {Icon::Bulb,colors().accent,heading,L"Runs independently of Manager. This version checks Bluetooth connectivity only."},
-        {Icon::Bluetooth,colors().violet,detail(),verified()},
-        {Icon::Clock,colors().muted,L"Session snapshot",timing},
-        {Icon::Info,colors().muted,L"Independent check",L"Choose Check in 15 s, close Manager and reopen it later to see the last success time."}
-    },nullptr,&selected,running,s.live && r.state!=State::Checking});
-    app.stage_dialog=false;
-    if (selected!=Action::Inspect) perform(selected);
-}
+#include "service_panel.inc"
 } // namespace service_ui

@@ -59,7 +59,7 @@ std::wstring file_version(const wchar_t *file) {
            L"."+std::to_wstring(HIWORD(v->dwFileVersionLS));
 }
 
-bool report_from(DWORD pid,Command command,Report &reply) {
+bool report_from(DWORD pid,Command command,Report &reply,Details &details) {
     if (!pid) return false;
     Handle pipe;
     for (unsigned i=0;i<3 && !pipe;++i) {
@@ -75,9 +75,11 @@ bool report_from(DWORD pid,Command command,Report &reply) {
     if (!pipe || !GetNamedPipeServerProcessId(pipe.value,&server) || server!=pid ||
         !SetNamedPipeHandleState(pipe.value,&mode,nullptr,nullptr)) return false;
     if (!exchange_bytes(pipe.value,command,true) || !exchange_bytes(pipe.value,reply,false)) return false;
+    if (command==Command::Details && !exchange_bytes(pipe.value,details,false)) return false;
     BYTE ack=1;
     exchange_bytes(pipe.value,ack,true);
     return reply.format==1 && reply.state<=State::Retrying && reply.step<=Step::Reply &&
+           reply.solar<=Solar::Unsupported && (command!=Command::Details || valid_details(reply,details)) &&
            (!reply.confirmed || (reply.generation>0 && reply.generation<=9999 &&
              (reply.slot=='A' || reply.slot=='B') && reply.radio[1]=='.' && reply.radio[3]=='.' &&
              reply.radio[0]=='0' && reply.radio[2]=='3' && reply.radio[4]>='0' && reply.radio[4]<='9'));
@@ -169,7 +171,7 @@ DWORD stage(const std::wstring &path) {
 }
 
 DWORD configure(SC_HANDLE svc) {
-    wchar_t text[]=L"Checks the paired K1 Max keyboard over Bluetooth and reports status to K1 Max Manager.";
+    wchar_t text[]=L"Reads solar settings from the paired K1 Max over Bluetooth and keeps them in memory.";
     SERVICE_DESCRIPTIONW description{text};
     SC_ACTION actions[]={{SC_ACTION_RESTART,10000},{SC_ACTION_RESTART,60000},{SC_ACTION_NONE,0}};
     SERVICE_FAILURE_ACTIONSW recovery{86400,nullptr,nullptr,3,actions};
@@ -274,7 +276,13 @@ Snapshot inspect(Command command) {
     if (s.error) { s.status=Status::Unavailable; return s; }
     s.status=current.dwCurrentState==SERVICE_RUNNING ? Status::Running :
              current.dwCurrentState==SERVICE_STOPPED ? Status::Stopped : Status::Pending;
-    if (s.status==Status::Running) s.live=report_from(current.dwProcessId,command,s.info);
+    if (s.status==Status::Running) {
+        // Keep the 0.0.1 service usable until the user chooses Update service.
+        if (command>=Command::Details && (s.version.empty() || s.version==L"0.0.1")) command=Command::Status;
+        s.live=report_from(current.dwProcessId,command,s.info,s.cache);
+        s.detailed=s.live && command==Command::Details;
+        if (!s.detailed) s.forget_details();
+    }
     return s;
 }
 

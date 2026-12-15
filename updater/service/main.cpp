@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Independent automatic service. Phase 1 has no lighting configuration,
-// disk logs, firmware deployment, RGB commands or interactive desktop.
+// In-memory settings only. No disk logs, firmware deployment or RGB commands.
 #include "shared.h"
+#include "sync.h"
 
 namespace lighting {
-State bluetooth_check(Report &,HANDLE);
+State bluetooth_check(Report &,solar_record &,HANDLE);
 namespace {
 SERVICE_STATUS_HANDLE status_handle;
 Handle stopping, request;
 SRWLOCK guard=SRWLOCK_INIT;
-Report report;
+Session session;
 volatile LONG delay_ms;
 
 void publish(DWORD state,DWORD error=0) {
@@ -48,6 +48,7 @@ DWORD WINAPI control(DWORD code,DWORD event,void *,void *) {
 }
 
 DWORD WINAPI worker(void *) {
+    auto &report=session.report;
     HANDLE events[]={stopping.value,request.value};
     unsigned failures=0;
     DWORD timeout=0;
@@ -70,23 +71,25 @@ DWORD WINAPI worker(void *) {
         report.step=Step::None;
         ++report.checks;
         Report local=report;
+        uint64_t revision=session.revision;
         ReleaseSRWLockExclusive(&guard);
+        solar_record value{};
         try {
-            local.state=bluetooth_check(local,stopping.value);
+            local.state=bluetooth_check(local,value,stopping.value);
         } catch (...) {
             local.state=State::Transport;
             local.error=ERROR_UNHANDLED_EXCEPTION;
         }
         if (local.state==State::Confirmed) {
-            local.confirmed=utc_now();
             failures=0;
         } else if (failures<3) ++failures;
         unsigned backoff=retry_seconds(local.state,failures);
         timeout=backoff ? backoff*1000 : INFINITE;
         local.next=backoff ? utc_now()+timeout*10000ULL : 0;
         AcquireSRWLockExclusive(&guard);
-        report=local;
+        session.publish_check(revision,local,value,utc_now());
         ReleaseSRWLockExclusive(&guard);
+        SecureZeroMemory(&value,sizeof(value));
     }
 }
 
@@ -117,21 +120,29 @@ void serve(HANDLE pipe) {
         }
         Command command{};
         if (exchange_bytes(pipe,command,false,stopping.value) &&
-            (command==Command::Status || command==Command::Probe || command==Command::Delayed)) {
-            AcquireSRWLockShared(&guard);
-            Report copy=report;
-            ReleaseSRWLockShared(&guard);
-            if (command!=Command::Status && copy.state!=State::Checking) {
+            command>=Command::Status && command<=Command::Cleared) {
+            Details details{};
+            AcquireSRWLockExclusive(&guard);
+            if (command==Command::Saved || command==Command::Cleared) {
+                session.edited(command==Command::Saved ? Edit::Save : Edit::Clear,utc_now());
+                schedule(0); // Also queue a new pull if the previous check is still completing.
+            }
+            Report copy=session.report;
+            if (command==Command::Details) details=session.details;
+            ReleaseSRWLockExclusive(&guard);
+            if ((command==Command::Probe || command==Command::Delayed) && copy.state!=State::Checking) {
                 const LONG delay=command==Command::Delayed ? 15000 : 0;
                 schedule(delay);
                 copy.next=utc_now()+delay*10000ULL;
                 copy.state=State::Waiting;
             }
-            if (exchange_bytes(pipe,copy,true,stopping.value)) {
+            if (exchange_bytes(pipe,copy,true,stopping.value) &&
+                (command!=Command::Details || exchange_bytes(pipe,details,true,stopping.value))) {
                 // Client closes after reading the response. Bound this wait.
                 BYTE ack{};
                 exchange_bytes(pipe,ack,false,stopping.value);
             }
+            SecureZeroMemory(&details,sizeof(details));
         }
         DisconnectNamedPipe(pipe);
     }
@@ -145,7 +156,7 @@ void WINAPI run(DWORD,LPWSTR *) {
     stopping.reset(CreateEventW(nullptr,TRUE,FALSE,nullptr));
     request.reset(CreateEventW(nullptr,FALSE,FALSE,nullptr));
     if (!stopping || !request) { publish(SERVICE_STOPPED,ERROR_NOT_ENOUGH_MEMORY); return; }
-    report.started=utc_now();
+    session.report.started=utc_now();
     Handle pipe(create_channel());
     if (!pipe) { publish(SERVICE_STOPPED,GetLastError()); return; }
     Handle thread(CreateThread(nullptr,0,worker,nullptr,0,nullptr));

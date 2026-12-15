@@ -3,18 +3,35 @@
 // The BLE worker returns status separately so coordinates never reach logs.
 namespace solar_ui {
 constexpr UINT finished=WM_APP+28;
-constexpr int width=598, height=426, field=510, message=515;
+constexpr int width=598, height=426, field=510, message=515, sync_label=516;
 struct Editor {
     HWND window=nullptr;
     HBRUSH input=nullptr;
     solar_record saved{};
     bool known=false, invalid=false, waiting=false, filling=false, confirming=false;
     Tone tone=Tone::Quiet;
+    Tone sync_tone=Tone::Quiet;
 };
 
-std::wstring degrees(int value) {
-    unsigned v=(unsigned)(value<0 ? -value : value);
-    return std::wstring(value<0 ? L"-" : L"")+format(L"%u.%02u",v/100,v%100);
+void sync_status(Editor &e) {
+    const auto &s=app.service;
+    std::wstring text;
+    e.sync_tone=Tone::Quiet;
+    if (s.status==lighting::Status::Absent) text=L"Service not installed";
+    else if (s.status==lighting::Status::Stopped) text=L"Service stopped";
+    else if (!s.live) text=L"Awaiting service";
+    else if (s.info.solar==lighting::Solar::Legacy) text=L"Service update available";
+    else if (e.waiting || !s.detailed) text=L"Checking service…";
+    else if (e.known && !e.invalid && lighting::matches_record(s.info,s.cache,e.saved,false)) {
+        text=solar_empty(&e.saved) ? L"Service  ·  Not set" : L"Service  ·  Saved values synced";
+        e.sync_tone=Tone::Success;
+    } else if (e.known && !e.invalid && s.info.state==lighting::State::Confirmed) {
+        text=L"Service  ·  Values differ";
+        e.sync_tone=Tone::Warning;
+    } else text=L"Service  ·  "+service_ui::sync_status();
+    wchar_t current[80]={};
+    GetDlgItemTextW(e.window,sync_label,current,80);
+    if (text!=current) SetDlgItemTextW(e.window,sync_label,text.c_str());
 }
 
 void status(Editor &e,Tone tone,const std::wstring &note) {
@@ -44,12 +61,13 @@ void complete(Editor &e,const BluetoothResult &result) {
         e.filling=true;
         for (int i=0;i<3;++i) {
             int v=solar_value(&e.saved,i);
-            std::wstring text=blank ? (i==2 ? L"0" : L"") : i==2 ? std::to_wstring(v) : degrees(v);
+            std::wstring text=blank ? (i==2 ? L"0" : L"") : i==2 ? std::to_wstring(v) : service_ui::degrees(v);
             SetDlgItemTextW(e.window,field+i,text.c_str());
         }
         e.filling=false;
     }
     controls(e);
+    sync_status(e);
     status(e,!result.ble_ok || e.invalid ? Tone::Error : solar_empty(&e.saved) ? Tone::Info : Tone::Success,
            widen(result.message));
 }
@@ -76,6 +94,14 @@ void submit(Editor &e,solar_action action) {
         BluetoothResult simulated;
         simulated.ble_ok=true;
         if (action==SOLAR_FETCH) job.value=e.saved;
+        else if (app.service.detailed) {
+            auto &s=app.service;
+            s.cache.value=job.value;
+            s.cache.edit=action==SOLAR_ERASE ? lighting::Edit::Clear : lighting::Edit::Save;
+            s.cache.pulled=s.cache.edited=lighting::utc_now();
+            ++s.cache.pulls;
+            s.info.solar=action==SOLAR_ERASE ? lighting::Solar::Empty : lighting::Solar::Ready;
+        }
         simulated.solar=job;
         simulated.message=action==SOLAR_ERASE ? "Preview cleared." : action==SOLAR_WRITE ?
                           "Preview updated. No device accessed." : "Preview only. No device accessed.";
@@ -85,6 +111,7 @@ void submit(Editor &e,solar_action action) {
     app.action=BluetoothAction::Solar;
     app.last_ble={};
     e.waiting=true;
+    sync_status(e);
     controls(e);
     status(e,Tone::Info,action==SOLAR_FETCH ? L"Reading the paired keyboard…" :
                         action==SOLAR_WRITE ? L"Saving and checking the keyboard…" : L"Clearing and checking the keyboard…");
@@ -102,8 +129,11 @@ void init(HWND hwnd,Editor &e) {
             S(x),S(y),S(w),S(h),hwnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);
         SendMessageW(child,WM_SETFONT,(WPARAM)font,TRUE);
     };
-    label(520,80,22,487,28,app.subtitle,L"Solar settings");
-    label(521,80,51,490,25,app.small,L"Stored on the keyboard   ·   Bluetooth");
+    label(520,80,22,248,28,app.subtitle,L"Solar settings");
+    label(521,80,51,254,25,app.small,L"Stored on the keyboard   ·   Bluetooth");
+    label(sync_label,335,35,237,24,app.button,L"");
+    auto sync=GetDlgItem(hwnd,sync_label);
+    SetWindowLongPtrW(sync,GWL_STYLE,GetWindowLongPtrW(sync,GWL_STYLE)|SS_RIGHT);
     const wchar_t *labels[]={L"Latitude",L"Longitude",L"Offset (seconds)"};
     const wchar_t *limits[]={L"−90.00 to 90.00",L"−180.00 to 180.00",L"−32768 to 32767"};
     for (int i=0;i<3;++i) {
@@ -116,7 +146,7 @@ void init(HWND hwnd,Editor &e) {
         label(530+i,x,171,174,22,app.small,limits[i]);
     }
     label(537,26,204,546,47,app.body,L"Positive offsets turn RGB on later after sunset and off earlier before sunrise. Negative offsets do the reverse.");
-    label(538,26,257,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. This version stores settings only. Scheduling is not active.");
+    label(538,26,257,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. The service keeps a copy in memory. RGB scheduling is not active yet.");
     label(message,55,308,516,46,app.body,L"");
     auto button=[&](int id,const wchar_t *text,int x,int w) {
         HWND b=make_button(hwnd,id,text);
@@ -135,6 +165,10 @@ void init(HWND hwnd,Editor &e) {
     SetWindowPos(hwnd,nullptr,(owner.left+owner.right-w)/2,(owner.top+owner.bottom-h)/2,w,h,SWP_NOZORDER);
     SendMessageW(hwnd,DM_SETDEFID,IDCANCEL,0);
     controls(e);
+    if (app.preview && app.service.detailed) {
+        e.saved=app.service.cache.value;
+        e.invalid=app.service.info.solar==lighting::Solar::Invalid;
+    }
     PostMessageW(hwnd,WM_COMMAND,ID_SOLAR_READ,0);
 }
 
@@ -148,6 +182,9 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     }
     if (!e) return FALSE;
     switch (msg) {
+        case service_ui::updated:
+            sync_status(*e);
+            return TRUE;
         case finished:
             complete(*e,*reinterpret_cast<BluetoothResult *>(lp));
             return TRUE;
@@ -183,7 +220,8 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             int id=GetDlgCtrlID((HWND)lp);
             bool edit=id>=field && id<field+3;
             SetBkColor((HDC)wp,edit ? p.inset : p.card);
-            SetTextColor((HDC)wp,id==message ? p.ink(e->tone) : (id==521 || id>=530) ? p.muted : p.text);
+            SetTextColor((HDC)wp,id==message ? p.ink(e->tone) : id==sync_label ? p.ink(e->sync_tone) :
+                         (id==521 || id>=530) ? p.muted : p.text);
             return (INT_PTR)(edit ? e->input : app.card_brush);
         }
         case WM_ERASEBKGND: return TRUE;
@@ -210,6 +248,7 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_DESTROY:
             DeleteObject(e->input);
             app.solar_dialog=nullptr;
+            if (!app.preview) app.service.forget_details();
             return TRUE;
     }
     return FALSE;

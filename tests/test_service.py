@@ -22,7 +22,8 @@ class LightingTests(unittest.TestCase):
             if os.environ.get('SANITIZE')=='1':
                 flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
             objects=[]
-            for unit in (ROOT/'tests/lighting_device.c',src/'ota.c',src/'radio_install.c'):
+            for unit in (ROOT/'tests/lighting_device.c',src/'ota.c',src/'radio_install.c',src/'solar.c',
+                         ROOT/'updater/core/k1_solar.c'):
                 obj=d/(unit.stem+'.o')
                 subprocess.run([os.environ.get('CC','cc'),'-std=gnu11',*flags,'-I',src,'-c',unit,'-o',obj],check=True)
                 objects.append(obj)
@@ -42,7 +43,8 @@ class LightingTests(unittest.TestCase):
             self.assertIn(b'BluetoothGATTGetCharacteristicValue',exe)
             self.assertIn(b'BluetoothGATTSetCharacteristicValue',exe)
             self.assertIn(build_updater.service_version().encode('utf-16le'),exe)
-            for api in (b'CreateServiceW',b'NCryptSignHash',b'WinUsb_Initialize'):
+            for api in (b'CreateServiceW',b'NCryptSignHash',b'WinUsb_Initialize',b'CLEAR-K1',
+                        b'RegSetValueExW',b'WritePrivateProfileStringW'):
                 self.assertNotIn(api,exe)
 
     def test_private_deployment_target(self):

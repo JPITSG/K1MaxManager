@@ -6,19 +6,19 @@ This is a QMK/ChibiOS-based port. It uses the existing LKBT51 radio module and r
 
 Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md), and [prompt return to STOP after background radio wakes](docs/background-wake.md). RGB features and the 24-hour timeout remain available. Custom radio 0.2.8 corrects [READY stalls after Caps feedback](docs/caps-lock-recovery.md), with matching keyboard fixes for stale acknowledgments and rejected reports. It keeps ordinary Bluetooth suspend; experimental deep retention remains withdrawn after [idle wake failures](docs/idle-recovery.md).
 
-[K1 Max Manager](docs/windows-updater.md) embeds **keyboard 0.0.9**, **radio 0.3.2** and the optional [Lighting Service](docs/lighting-service.md). On a keyboard enrolled in Phase 5, use the same PC and Windows account. Choose **Keyboard via BT** first, check the signed delivery with **Stage test**, then choose **Radio via BT**. See [Phase 6 instructions and recovery limits](docs/wireless-radio.md) before the first installation. Keep power on throughout the Bluetooth outage. [AGENTS.md](AGENTS.md) defines the bump-build-commit workflow.
+[K1 Max Manager](docs/windows-updater.md) embeds **keyboard 0.0.9**, **radio 0.3.2** and the optional [Lighting Service 0.0.2](docs/lighting-service.md). On a keyboard enrolled in Phase 5, use the same PC and Windows account. Choose **Keyboard via BT** first, check the signed delivery with **Stage test**, then choose **Radio via BT**. See [Phase 6 instructions and recovery limits](docs/wireless-radio.md) before the first installation. Keep power on throughout the Bluetooth outage. [AGENTS.md](AGENTS.md) defines the bump-build-commit workflow.
 
-Use [Solar settings](docs/solar-settings.md) to store approximate latitude, longitude and a signed offset on the keyboard over Bluetooth. If the radio and service are current, only the keyboard needs updating. Automatic lighting is still in development.
+Use [Solar settings](docs/solar-settings.md) to store approximate latitude, longitude and a signed offset on the keyboard over Bluetooth. With keyboard 0.0.9 and radio 0.3.2, choose **Update service** to sync the saved settings into memory. Open **Lighting → Manage** to check the values and timestamps. Automatic RGB switching is planned for Phase 4.
 
 The Windows app also has a [Bluetooth link test](docs/bluetooth-link.md). The user confirmed both runs and the independent USB bridge check on keyboard 0.0.1 and radio 0.2.8. The wired update paths remain available for setup and recovery.
 
 The keyboard also has [bounded, keypress-driven reconnect recovery](docs/reconnect-recovery.md) when a radio attempt ends in sleep or its final notification is missed. The retry deadline continues through MCU STOP; ordinary connected use adds no periodic work. The reconnect correction is independent of the RGB feature.
 
-The user confirmed Bluetooth RGB, wireless staging, the Phase 4 Slot A test and the Bluetooth upgrade to 0.0.6. The Phase 6 upgrades to 0.0.7 and 0.3.1 also succeeded. The [idle-start changes](docs/windows-updater.md#starting-from-idle) need a physical check. Radio 0.2.6 remains withdrawn. See [validation](docs/validation.md) for details.
+The user confirmed Bluetooth RGB, wireless staging, the Phase 4 Slot A test and the Bluetooth upgrade to 0.0.6. The Phase 6 upgrades to 0.0.7 and 0.3.1 also succeeded. The user subsequently confirmed both [idle-start updates](docs/windows-updater.md#starting-from-idle) and the keyboard upgrade to 0.0.9. Radio 0.2.6 remains withdrawn. See [validation](docs/validation.md) for details.
 
 ## Build
 
-Requirements: Git, Python 3.9–3.13 with venv/pip, GNU Make, Arm GNU Toolchain, `dfu-suffix` (from dfu-util), and the system HIDAPI library used by QMK's CLI. GCC 13.2.Rel1 is the reference compiler; GCC 10+ is accepted. A native C compiler is needed for tests.
+Requirements: Git, Python 3.9–3.13 with venv/pip, GNU Make, Arm GNU Toolchain, `dfu-suffix` (from dfu-util), and the system HIDAPI library used by QMK's CLI. GCC 13.2.Rel1 is the reference compiler; GCC 10+ is accepted. Host tests need native C and C++17 compilers.
 
 [GitHub CI](.github/workflows/build.yml) downloads Arm GNU Toolchain 13.2.Rel1 from Arm, verifies the archive's SHA-256, and runs the build and sanitized tests. Its installation uses GitHub's temporary directory. Distribution compilers can build locally, but matching the published binary requires the same compiler release. Compiler/linker flags, compiler search paths, and Make override variables inherited from the shell are cleared for firmware builds; change the checked-in configuration to customize build options.
 

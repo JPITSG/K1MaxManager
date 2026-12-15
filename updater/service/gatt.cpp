@@ -174,7 +174,7 @@ struct Link {
 };
 } // namespace
 
-State bluetooth_check(Report &report,HANDLE stop) {
+State bluetooth_check(Report &report,solar_record &value,HANDLE stop) {
     DeviceLock lease;
     if (!lease.acquire(0)) return State::Busy;
     report.step=Step::Enumerate;
@@ -203,7 +203,7 @@ State bluetooth_check(Report &report,HANDLE stop) {
     if (BCryptGenRandom(nullptr,(BYTE *)&nonce,sizeof(nonce),BCRYPT_USE_SYSTEM_PREFERRED_RNG)!=0)
         return State::Transport;
     Link io{*unique,stop,report};
-    State state=probe(io,report,nonce);
+    State state=sync_keyboard(io,report,value,nonce);
     if (report.error==ERROR_ACCESS_DENIED || report.error==(DWORD)E_ACCESSDENIED) return State::Denied;
     return state;
 }

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "probe.h"
+#include "sync.h"
+#include "../updater/core/k1_solar.h"
 #include <cassert>
 #include <initializer_list>
 #include <cstdio>
 
 extern "C" int service_reply(const uint8_t *,uint8_t *,unsigned);
+extern "C" void service_seed(const solar_record *);
 using namespace lighting;
 namespace {
-enum class Fault { None, Model, Radio, Profile, Slot, Stale, Short, Retry, NoWrite, Cancel };
+enum class Fault { None, Model, Radio, Profile, Slot, Stale, Short, Retry, NoWrite, Cancel,
+                   Checksum, Lost, Partial, OldPart, BadNonce, StopRead, LongRead, Storage };
 struct TestLink {
     Fault fault;
     int requests=0;
@@ -31,6 +35,7 @@ struct TestLink {
     bool control() { return fault!=Fault::Profile; }
     int read(uint8_t *data) {
         memcpy(data,ack,8);
+        if (requests>1 && fault==Fault::LongRead) { memset(data,0,64); return 64; }
         return requests && fault==Fault::Short ? 7 : 8;
     }
     bool send(const uint8_t *data) {
@@ -38,14 +43,98 @@ struct TestLink {
         if (fault==Fault::NoWrite) return false;
         assert(data[0]==0xd3 && data[1]==data[4] && memcmp(data+4,"\1\2\3\4",4));
         if (fault==Fault::Stale || (fault==Fault::Retry && requests<3)) return true;
+        if (requests>1 && slot==3) {
+            assert(stage_index(data)>=SOLAR_READ && stage_index(data)<SOLAR_SAVE);
+            assert(data[7]==0x84);
+            if (fault==Fault::Lost && requests==2) return true;
+            if (fault==Fault::Partial && requests==4) return false;
+        }
         assert(service_reply(data,ack,slot)==8);
+        if (requests>1 && fault==Fault::BadNonce) ack[6]^=1;
+        if (requests>1 && fault==Fault::Storage) ack[1]=SOLAR_STORAGE;
+        if (ack[1]==SOLAR_WORD+1 && fault==Fault::OldPart) ack[1]=SOLAR_WORD;
+        if (ack[1]==SOLAR_WORD+2 && fault==Fault::Checksum) ack[3]^=1;
         if (fault==Fault::Slot) ack[1]=0x20;
         return true;
     }
-    bool wait(unsigned ms) { assert(ms<=250); return fault!=Fault::Cancel; }
+    bool wait(unsigned ms) {
+        assert(ms<=250);
+        return fault!=Fault::Cancel && !(requests>1 && fault==Fault::StopRead);
+    }
 };
+
+Report pull(Session &s,Fault fault,uint64_t time,unsigned slot=3) {
+    TestLink link{fault};
+    link.slot=slot;
+    Report report=s.report;
+    solar_record value{};
+    report.state=sync_keyboard(link,report,value,0x04030201);
+    assert(link.requests<=9);
+    if (slot==1 || fault==Fault::Model) assert(link.requests<=1);
+    s.publish_check(s.revision,report,value,time);
+    assert(valid_details(s.report,s.details));
+    return s.report;
+}
+
+void check_sync() {
+    TestLink guard{Fault::None};
+    Reader<TestLink> reader{guard};
+    uint8_t request[20]={STAGE_PACKET};
+    memcpy(request+8,"K1S1",4);
+    for (auto index : {SOLAR_SAVE,SOLAR_CLEAR}) {
+        stage_set_index(request,index);
+        assert(!reader.send(&reader,request,sizeof(request)));
+    }
+    stage_set_index(request,SOLAR_READ);
+    request[12]=1;
+    assert(!reader.send(&reader,request,sizeof(request)) && !guard.requests);
+    Session s;
+    solar_record blank{},zero{},edge{};
+    assert(solar_empty(&s.details.value) && !s.details.pulled);
+    assert(k1_solar_parse("0","0","0",&zero));
+    assert(k1_solar_parse("-90","180","-32768",&edge));
+    service_seed(&zero);
+    assert(pull(s,Fault::None,10,1).solar==Solar::Unsupported && !s.details.pulls);
+    assert(pull(s,Fault::Lost,20).solar==Solar::Ready);
+    assert(s.details.pulls==1 && s.details.pulled==20 && !s.details.edited);
+    assert(matches_record(s.report,s.details,zero,false) && !matches_record(s.report,s.details,blank,false));
+    service_seed(&edge);
+    for (auto fault : {Fault::Checksum,Fault::Partial,Fault::OldPart,Fault::BadNonce,Fault::StopRead,
+                       Fault::LongRead,Fault::Storage,Fault::Model}) {
+        auto r=pull(s,fault,30);
+        assert(r.state!=State::Confirmed && r.solar==Solar::Ready && retry_seconds(r.state,1)==15);
+        assert(!matches_record(r,s.details,zero,false));
+        assert(s.details.pulls==1 && s.details.pulled==20 && !memcmp(&s.details.value,&zero,8));
+    }
+    s.edited(Edit::Save,40);
+    assert(s.report.solar==Solar::Pending && solar_empty(&s.details.value));
+    assert(pull(s,Fault::None,50).solar==Solar::Ready && matches_record(s.report,s.details,edge,false));
+    assert(s.details.pulls==2 && s.details.pulled==50 && s.details.edited==40 && s.details.edit==Edit::Save);
+    auto old=s;
+    s.edited(Edit::Clear,60);
+    s.publish_check(old.revision,old.report,edge,61);
+    assert(s.report.solar==Solar::Pending && solar_empty(&s.details.value) && s.details.pulled==50);
+    assert(pull(s,Fault::Partial,62).solar==Solar::Pending);
+    service_seed(&blank);
+    assert(pull(s,Fault::None,70).solar==Solar::Empty && matches_record(s.report,s.details,blank,false));
+    assert(s.details.pulls==3 && s.details.pulled==70 && s.details.edited==60 && s.details.edit==Edit::Clear);
+    service_seed(&edge);
+    assert(pull(s,Fault::None,80).solar==Solar::Ready);
+    edge.bytes[7]^=1;
+    service_seed(&edge);
+    assert(pull(s,Fault::None,90).solar==Solar::Invalid && solar_empty(&s.details.value));
+    assert(matches_record(s.report,s.details,blank,true) && !matches_record(s.report,s.details,blank,false));
+    s.details.value=zero;
+    assert(!valid_details(s.report,s.details));
+    Session restarted;
+    assert(!restarted.details.pulls && !restarted.details.edited && solar_empty(&restarted.details.value));
+    assert(pull(restarted,Fault::Model,100).solar==Solar::Pending);
+    assert(!restarted.details.pulled);
+    puts("Lighting Service: independent pulls, edit notifications, restart and cache integrity PASS");
+}
 }
 int main() {
+    check_sync();
     for (unsigned slot: {0u,1u,2u}) {
         TestLink link{Fault::None};
         link.slot=slot;

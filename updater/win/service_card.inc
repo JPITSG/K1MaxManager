@@ -3,6 +3,12 @@ namespace service_ui {
 using lighting::Action;
 using lighting::Status;
 using lighting::State;
+using lighting::Solar;
+
+std::wstring degrees(int value) {
+    unsigned v=(unsigned)(value<0 ? -value : value);
+    return std::wstring(value<0 ? L"-" : L"")+format(L"%u.%02u",v/100,v%100);
+}
 
 std::wstring timestamp(uint64_t value,bool date=false) {
     if (!value) return L"—";
@@ -40,6 +46,19 @@ std::wstring verified() {
                   r.generation%10,(wint_t)r.slot)+widen(std::string(r.radio,5));
 }
 
+std::wstring sync_status() {
+    const auto &s=app.service;
+    if (!s.live) return L"—";
+    switch (s.info.solar) {
+        case Solar::Legacy: return L"Update service";
+        case Solar::Ready: return s.info.state==State::Confirmed ? L"Synced" : L"Cached";
+        case Solar::Empty: return L"Not set";
+        case Solar::Invalid: return L"Invalid record";
+        case Solar::Unsupported: return L"Update keyboard";
+        default: return s.info.state==State::Checking ? L"Syncing…" : L"Waiting";
+    }
+}
+
 bool installed() {
     return app.service.status==Status::Running || app.service.status==Status::Stopped;
 }
@@ -59,22 +78,22 @@ Card card() {
     c.installed=s.version.empty() ? L"—" : s.version;
     c.keys[0]=L"Startup";
     c.keys[1]=L"Bluetooth";
-    c.keys[2]=L"Last check";
+    c.keys[2]=L"Solar sync";
     c.values[0]=installed() ? (s.automatic ? L"Automatic" : L"Manual / disabled") : L"—";
     c.values[1]=link();
-    c.values[2]=s.live ? timestamp(s.info.attempted) : L"—";
+    c.values[2]=sync_status();
     if (app.job==JOB_SERVICE) {
         c.pill=L"Working";
         c.tone=Tone::Info;
         c.hint=L"Waiting for Windows to finish the service operation.";
     } else if (s.status==Status::Absent) {
         c.pill=L"Not installed";
-        c.hint=L"Check Bluetooth independently of Manager. Windows will ask for administrator approval.";
+        c.hint=L"Sync solar settings from the keyboard, even when Manager is closed.";
     } else if (s.status==Status::Running) {
         c.pill=L"Running";
         c.tone=Tone::Success;
         c.hint=!s.live ? L"Windows reports the service is running. Waiting for the local status channel." :
-               s.info.state==State::Confirmed ? verified()+L". Checked by the service." :
+               s.info.state==State::Confirmed ? verified()+L"\nLast check at "+timestamp(s.info.confirmed)+L"." :
                s.info.state==State::Checking ? L"The service is checking the keyboard over Bluetooth." :
                s.info.next ? L"Next check at "+timestamp(s.info.next)+L". Select this PC’s BT slot and keep the keyboard nearby." :
                L"Open Manage to see connection details.";
@@ -92,7 +111,7 @@ Card card() {
         c.hint=L"Reading service information from Windows…";
     }
     if (installed() && primary()==Action::Update)
-        c.hint=L"Update the service to the bundled version. It will restart automatically.";
+        c.hint=L"Update the service to sync solar settings from your keyboard. It will restart automatically.";
     return c;
 }
 } // namespace service_ui

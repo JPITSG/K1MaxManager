@@ -2,7 +2,7 @@
 #pragma once
 #include "protocol.h"
 #include "../core/k1_identity.h"
-#include "../../firmware/k1max_ansi_rgb/app/stage.h"
+#include "../core/solar_wire.h"
 #include <cstring>
 
 namespace lighting {
@@ -10,9 +10,9 @@ namespace lighting {
 // keyboard receiver in the device-free protocol test.
 constexpr uint16_t version_index = 0xff00;
 constexpr uint8_t slot_a = 0x50, slot_b = 0x51;
-// The only BLE write in Phase 1 is the read-only OTA_INFO request.
+// Verify the running firmware with the read-only OTA_INFO request.
 // The echoed nonce must come from the STM32, even when the radio has
-// retained an old response. No location or device identifier is recorded.
+// retained an old response.
 template<class Link> State probe(Link &link, Report &out, uint32_t nonce) {
     uint8_t pnp[64]{}, model[64]{}, revision[64]{}, answer[64]{};
     out.step = Step::Info;
@@ -51,5 +51,54 @@ template<class Link> State probe(Link &link, Report &out, uint32_t nonce) {
         return State::Confirmed;
     }
     return State::NoReply;
+}
+
+// Bound the native API's 64-byte read buffer and restrict the service to
+// the four read indices. Stop promptly if the service wait was cancelled.
+template<class Link> struct Reader {
+    Link &link;
+    bool stopped=false;
+    static int read(void *ctx,uint8_t *out) {
+        auto &self=*static_cast<Reader *>(ctx);
+        uint8_t bytes[64]{};
+        if (self.stopped) return -1;
+        int n=self.link.read(bytes);
+        if (n==8) memcpy(out,bytes,8);
+        return n==8 ? n : -1;
+    }
+    static bool send(void *ctx,const uint8_t *packet,unsigned size) {
+        auto &self=*static_cast<Reader *>(ctx);
+        constexpr uint8_t empty[8]={};
+        return !self.stopped && size==20 && packet[0]==STAGE_PACKET &&
+               stage_index(packet)>=SOLAR_READ && stage_index(packet)<SOLAR_SAVE &&
+               !memcmp(packet+8,"K1S1",4) && !memcmp(packet+12,empty,8) && self.link.send(packet);
+    }
+    static void wait(void *ctx,unsigned ms) {
+        auto &self=*static_cast<Reader *>(ctx);
+        self.stopped=!self.link.wait(ms);
+    }
+};
+
+template<class Link> State sync_keyboard(Link &link,Report &out,solar_record &value,uint32_t nonce) {
+    State result=probe(link,out,nonce);
+    if (result!=State::Confirmed) return result;
+    if (out.generation<9) {
+        out.solar=Solar::Unsupported;
+        return State::Confirmed;
+    }
+    out.step=Step::Read;
+    Reader<Link> reader{link};
+    k1_ble_io io{&reader,reader.read,reader.send,reader.wait,nullptr,nullptr};
+    // The mailbox just returned the OTA nonce (possibly adjusted by one bit).
+    // Use a different challenge for the four parts of this snapshot.
+    switch (k1_solar_fetch(&io,nonce^0x80000000u,&value)) {
+        case K1_SOLAR_OK:  out.solar=Solar::Ready; break;
+        case SOLAR_EMPTY:  out.solar=Solar::Empty; break;
+        case SOLAR_INVALID: out.solar=Solar::Invalid; break;
+        case SOLAR_STORAGE: return State::Transport;
+        default: return reader.stopped ? State::Offline : State::NoReply;
+    }
+    out.step=Step::None;
+    return State::Confirmed;
 }
 } // namespace lighting
