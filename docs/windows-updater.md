@@ -45,7 +45,7 @@ python3 scripts/patch_radio.py --download            # radio image
 python3 scripts/build_updater.py                     # dist/K1MaxUpdater.exe
 ```
 
-The build uses the MinGW-w64 x86_64 cross compiler (`--toolchain`, `MINGW_TOOLCHAIN`, `/opt/mingw-w64-gcc-*` or `PATH`) and the project's Pillow for the icon and the keyboard illustration. The illustration uses the ANSI layout in `keyboard.json` and is embedded in the executable. The build refuses to embed a keyboard image older than its sources, a radio image other than the reviewed hash, or versions that do not fit their fields. The executable is statically linked and byte-reproducible. The build adds its SHA-256 to `dist/SHA256SUMS`.
+The build uses the MinGW-w64 x86_64 cross compiler (`--toolchain`, `MINGW_TOOLCHAIN`, `/opt/mingw-w64-gcc-*` or `PATH`) and the project's Pillow for the app icon. The build refuses to embed a keyboard image older than its sources, a radio image other than the reviewed hash, or versions that do not fit their fields. The executable is statically linked and byte-reproducible. The build adds its SHA-256 to `dist/SHA256SUMS`.
 
 For screenshots and device-free UI checks, build the separate preview executable. It uses simulated states, skips hardware access and neither reads nor saves your theme preference.
 

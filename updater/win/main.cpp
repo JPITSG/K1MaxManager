@@ -7,7 +7,6 @@
 #include <commctrl.h>
 #include <shlobj.h>
 #include <uxtheme.h>
-#include <shlwapi.h>
 #include "appearance.h"
 #include <algorithm>
 #include <cstdarg>
@@ -163,8 +162,6 @@ struct App {
     HWND light_mode = nullptr, dark_mode = nullptr;
     UINT dpi = 96;
     bool dark_mode_on = false;
-    IStream *art_stream = nullptr;
-    G::Image *art = nullptr;
     HFONT title = nullptr, subtitle = nullptr, label = nullptr, big = nullptr, mid = nullptr, body = nullptr, small = nullptr,
           button = nullptr, mono = nullptr;
     HBRUSH card_brush = nullptr;
@@ -407,8 +404,8 @@ int text_width(HDC dc, HFONT font, const std::wstring &s) {
 
 /* ---- Layout (logical pixels at 96 DPI, scaled by S) -------------------------- */
 
-constexpr int kWidth = 940, kHeight = 696, kMargin = 28, kGap = 20, kToolbar = 66;
-constexpr int kCardTop = 186, kCardHeight = 350, kCardWidth = (kWidth - kMargin * 2 - kGap) / 2;
+constexpr int kWidth = 940, kHeight = 652, kMargin = 28, kGap = 20, kToolbar = 66;
+constexpr int kCardTop = 142, kCardHeight = 350, kCardWidth = (kWidth - kMargin * 2 - kGap) / 2;
 constexpr int kLogTop = kCardTop + kCardHeight + 16, kLogBottom = kHeight - 20;
 constexpr int kThemeX = kWidth - kMargin - 168;
 constexpr UINT left_text = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
@@ -444,7 +441,10 @@ void paint_header(HDC dc) {
         connection = L"USB connected";
         tone = Tone::Success;
     }
-    const int split = S(kMargin + 34) + text_width(dc, app.button, connection);
+    const std::wstring name = L"Keychron K1 Max";
+    const int center = (kToolbar + kCardTop) / 2;
+    const int split = S(kMargin + 20) + text_width(dc, app.title, name);
+    const int status_x = S(kWidth - kMargin) - text_width(dc, app.button, connection);
     {
         G::Graphics g(dc);
         g.SetSmoothingMode(G::SmoothingModeAntiAlias);
@@ -455,31 +455,19 @@ void paint_header(HDC dc) {
         g.DrawLine(&rule, S(kThemeX-18), S(21), S(kThemeX-18), S(45));
         round_rect(g, area(kThemeX, 14, kWidth-kMargin, 52), S(12), p.track);
 
-        // A quiet stippled wash behind the board, fading out above the cards.
         G::LinearGradientBrush wash(G::Point(0, S(kToolbar)), G::Point(0, S(kCardTop)),
                                     gdip(p.banner), gdip(p.bg));
         g.FillRectangle(&wash, 0, S(kToolbar)+1, S(kWidth), S(kCardTop)-S(kToolbar)-1);
-        for (int x = 340; x < kWidth; x += 14) {
-            for (int y = kToolbar+9; y < kCardTop-6; y += 14) {
-                float t = (x - 340.f) / (kWidth - 340);
-                G::SolidBrush b(gdip(p.accent, (BYTE)(t * 65 * (kCardTop-y) / (kCardTop-kToolbar))));
-                g.FillEllipse(&b, (float)S(x), (float)S(y), S(2)*.85f, S(2)*.85f);
-            }
-        }
-        if (app.art) {
-            g.SetInterpolationMode(G::InterpolationModeHighQualityBicubic);
-            g.DrawImage(app.art, S(kWidth-kMargin-372), S(kToolbar+2), S(360), S(117));
-        }
-        dot(g, S(kMargin+8), S(150), S(7), mix(p.bg, p.ink(tone), .15f));
-        dot(g, S(kMargin+8), S(150), S(4), p.ink(tone));
+        dot(g, status_x-S(14), S(center), S(7), mix(p.bg, p.ink(tone), .15f));
+        dot(g, status_x-S(14), S(center), S(4), p.ink(tone));
         G::Pen divider(gdip(mix(p.bg, p.muted, .35f)));
-        g.DrawLine(&divider, split, S(143), split, S(157));
+        g.DrawLine(&divider, split, S(center-10), split, S(center+10));
     }
     if (app.header_icon) DrawIconEx(dc, S(kMargin-2), S(14), app.header_icon, S(38), S(38), 0, nullptr, DI_NORMAL);
     text(dc, app.subtitle, p.text, L"Firmware Updater", area(kMargin+46, 12, 400, 54), left_text);
-    text(dc, app.title, p.text, L"Keychron K1 Max", area(kMargin, 88, 490, 133), left_text);
-    text(dc, app.button, p.ink(tone), connection, {S(kMargin+22), S(137), split-S(4), S(163)}, left_text);
-    text(dc, app.body, p.secondary, L"ANSI   ·   87 keys   ·   RGB", {split+S(15), S(137), S(510), S(163)}, left_text);
+    text(dc, app.title, p.text, name, {S(kMargin), S(kToolbar), split-S(4), S(kCardTop)}, left_text);
+    text(dc, app.body, p.secondary, L"ANSI   ·   87 keys   ·   RGB", {split+S(20), S(kToolbar), status_x-S(32), S(kCardTop)}, left_text);
+    text(dc, app.button, p.ink(tone), connection, area(kWidth-260, kToolbar, kWidth-kMargin, kCardTop), right_text);
 }
 
 void paint_card(HDC dc, int index, const Card &c) {
@@ -1083,12 +1071,6 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.window = hwnd;
             fit_window(hwnd, window_dpi(hwnd));
             create_fonts();
-            const uint8_t *png;
-            size_t size;
-            if (resource(IDR_BOARD_ART, &png, &size)) {
-                app.art_stream = SHCreateMemStream(png, (UINT)size);
-                if (app.art_stream) app.art = G::Image::FromStream(app.art_stream);
-            }
             app.rescan = make_button(hwnd, ID_RESCAN, L"Rescan");
             app.help = make_button(hwnd, ID_HELP, L"Help");
             app.light_mode = make_button(hwnd, ID_LIGHT, L"Light");
@@ -1255,8 +1237,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
             DispatchMessageW(&msg);
         }
     }
-    delete app.art;
-    if (app.art_stream) app.art_stream->Release();
     DeleteObject(app.card_brush);
     G::GdiplusShutdown(gdiplus);
     if (single) CloseHandle(single);
