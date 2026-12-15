@@ -1,16 +1,16 @@
 # Phase 6 — wireless radio installation
 
-For **Keychron K1 Max ANSI RGB** only. The current release upgrades an enrolled keyboard to 0.0.8 and radio 0.3.0 or 0.3.1 to 0.3.2. The existing Windows enrollment carries over. [Starting from idle](windows-updater.md#starting-from-idle) covers wake requests, progress and diagnostics.
+For **Keychron K1 Max ANSI RGB** only. The current release upgrades an enrolled keyboard to 0.0.9 and radio 0.3.0 or 0.3.1 to 0.3.2. The existing Windows enrollment carries over. [Starting from idle](windows-updater.md#starting-from-idle) covers wake requests, progress and diagnostics.
 
 ## First physical test
 
 1. Use the same PC and Windows account as Phase 5. Keep a working updater and USB data cable available. Back up important VIA settings. Use a well-charged keyboard (at least **60%**) or stable USB power. The update buttons below use Bluetooth with either power source.
-2. Select the Bluetooth slot paired to this PC and confirm typing. Choose **Keyboard via BT**. Wait for **Keyboard 0.0.8 verified in Slot B.** The previous B retires, the wired Slot A takes over temporarily, and the keyboard restarts again to test and confirm the new B. If this step reports a different outcome, stop and save the log.
+2. Select the Bluetooth slot paired to this PC and confirm typing. Choose **Keyboard via BT**. Wait for **Keyboard 0.0.9 verified in Slot B.** The previous B retires, the wired Slot A takes over temporarily, and the keyboard restarts again to test and confirm the new B. If this step reports a different outcome, stop and save the log.
 3. For the first test, choose **Stage test**. Wait for **Staged image verified. No firmware installed.** This exercises the signed transfer, memory layout, decompression, SHA-256 and CRC. It cannot issue a radio install. If it fails, stop and save the log. A successful test can shorten the next transfer.
 4. Choose **Radio via BT** and confirm. Do not type, switch modes, unplug power or restart either device. Bluetooth will go offline and the keyboard will be temporarily unavailable while it updates the radio locally. Allow several minutes. The app cannot display live SPI progress during this interval.
-5. Expect **Radio 0.3.2 verified over Bluetooth.** Confirm typing, RGB off and on, Caps feedback and ordinary reconnect. After completion, connect USB in BT mode and use **Rescan** to independently check **keyboard 0.0.8 / Slot B** and **radio 0.3.2**. Confirm these versions again after a normal power cycle.
+5. Expect **Radio 0.3.2 verified over Bluetooth.** Confirm typing, RGB off and on, Caps feedback and ordinary reconnect. After completion, connect USB in BT mode and use **Rescan** to independently check **keyboard 0.0.9 / Slot B** and **radio 0.3.2**. Confirm these versions again after a normal power cycle.
 
-**No new USB enrollment is needed for a working Phase 5 installation.** For a new PC, missing signing key or older keyboard, use [Set up via USB](windows-updater.md#keyboard-stm32-dfu) once. This release installs 0.0.8 directly in Slot A when using that path. The radio update can also run from A. The separate **Flash keyboard** button performs wired recovery and replaces enrollment. **Flash radio** uses the wired updater.
+**No new USB enrollment is needed for a working Phase 5 installation.** For a new PC, missing signing key or older keyboard, use [Set up via USB](windows-updater.md#keyboard-stm32-dfu) once. This release installs 0.0.9 directly in Slot A when using that path. The radio update can also run from A. The separate **Flash keyboard** button performs wired recovery and replaces enrollment. **Flash radio** uses the wired updater.
 
 ## Failure handling
 

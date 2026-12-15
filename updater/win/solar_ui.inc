@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// A modal editor keeps the location in memory only for this interaction.
+// The BLE worker returns status separately so coordinates never reach logs.
+namespace solar_ui {
+constexpr UINT finished=WM_APP+28;
+constexpr int width=598, height=426, field=510, message=515;
+struct Editor {
+    HWND window=nullptr;
+    HBRUSH input=nullptr;
+    solar_record saved{};
+    bool known=false, invalid=false, waiting=false, filling=false, confirming=false;
+    Tone tone=Tone::Quiet;
+};
+
+std::wstring degrees(int value) {
+    unsigned v=(unsigned)(value<0 ? -value : value);
+    return std::wstring(value<0 ? L"-" : L"")+format(L"%u.%02u",v/100,v%100);
+}
+
+void status(Editor &e,Tone tone,const std::wstring &note) {
+    e.tone=tone;
+    SetDlgItemTextW(e.window,message,note.c_str());
+    InvalidateRect(e.window,nullptr,FALSE);
+}
+
+void controls(Editor &e) {
+    bool editable=e.known && !e.waiting && !e.invalid && !e.confirming;
+    SetDlgItemTextW(e.window,ID_SOLAR_CLEAR,e.confirming ? L"Cancel" : L"Clear");
+    SetDlgItemTextW(e.window,ID_SOLAR_SAVE,e.confirming ? L"Confirm clear" : L"Save to keyboard");
+    for (int i=0;i<3;++i) EnableWindow(GetDlgItem(e.window,field+i),editable);
+    EnableWindow(GetDlgItem(e.window,ID_SOLAR_READ),!e.waiting && !e.confirming);
+    EnableWindow(GetDlgItem(e.window,ID_SOLAR_SAVE),editable || (e.confirming && !e.waiting));
+    EnableWindow(GetDlgItem(e.window,ID_SOLAR_CLEAR),!e.waiting && e.known && (e.invalid || !solar_empty(&e.saved)));
+    EnableWindow(GetDlgItem(e.window,IDCANCEL),!e.waiting);
+}
+
+void complete(Editor &e,const BluetoothResult &result) {
+    e.waiting=false;
+    e.known=result.ble_ok;
+    if (result.ble_ok) {
+        e.saved=result.solar.value;
+        e.invalid=result.solar.invalid;
+        bool blank=solar_empty(&e.saved);
+        e.filling=true;
+        for (int i=0;i<3;++i) {
+            int v=solar_value(&e.saved,i);
+            std::wstring text=blank ? (i==2 ? L"0" : L"") : i==2 ? std::to_wstring(v) : degrees(v);
+            SetDlgItemTextW(e.window,field+i,text.c_str());
+        }
+        e.filling=false;
+    }
+    controls(e);
+    status(e,!result.ble_ok || e.invalid ? Tone::Error : solar_empty(&e.saved) ? Tone::Info : Tone::Success,
+           widen(result.message));
+}
+
+void submit(Editor &e,solar_action action) {
+    if (e.waiting || busy() || (action!=SOLAR_FETCH && !e.known)) return;
+    k1_solar_job job{action,e.saved,{},e.invalid};
+    if (action==SOLAR_WRITE) {
+        if (e.invalid) return;
+        std::string inputs[3];
+        for (int i=0;i<3;++i) {
+            wchar_t text[96]{};
+            GetDlgItemTextW(e.window,field+i,text,96);
+            inputs[i]=narrow_utf8(text);
+        }
+        if (!k1_solar_parse(inputs[0].c_str(),inputs[1].c_str(),inputs[2].c_str(),&job.value)) {
+            status(e,Tone::Error,L"Use valid coordinates with up to two decimals and a whole number of seconds in the range shown.");
+            return;
+        }
+    }
+    if (action==SOLAR_ERASE && !e.confirming) return;
+    e.confirming=false;
+    if (app.preview) {
+        BluetoothResult simulated;
+        simulated.ble_ok=true;
+        if (action==SOLAR_FETCH) job.value=e.saved;
+        simulated.solar=job;
+        simulated.message=action==SOLAR_ERASE ? "Preview cleared." : action==SOLAR_WRITE ?
+                          "Preview updated. No device accessed." : "Preview only. No device accessed.";
+        complete(e,simulated);
+        return;
+    }
+    app.action=BluetoothAction::Solar;
+    app.last_ble={};
+    e.waiting=true;
+    controls(e);
+    status(e,Tone::Info,action==SOLAR_FETCH ? L"Reading the paired keyboard…" :
+                        action==SOLAR_WRITE ? L"Saving and checking the keyboard…" : L"Clearing and checking the keyboard…");
+    start_job(JOB_BLE,false,&job);
+    if (!busy()) complete(e,{false,false,false,"Could not start the Bluetooth worker."});
+}
+
+void init(HWND hwnd,Editor &e) {
+    app.solar_dialog=e.window=hwnd;
+    e.input=CreateSolidBrush(colors().inset);
+    theme_caption(hwnd);
+    SetWindowTextW(hwnd,L"K1 Max Manager · Solar settings");
+    auto label=[&](int id,int x,int y,int w,int h,HFONT font,const wchar_t *title) {
+        HWND child=CreateWindowExW(0,L"STATIC",title,WS_CHILD|WS_VISIBLE|SS_LEFT|SS_NOPREFIX,
+            S(x),S(y),S(w),S(h),hwnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(child,WM_SETFONT,(WPARAM)font,TRUE);
+    };
+    label(520,80,22,487,28,app.subtitle,L"Solar settings");
+    label(521,80,51,490,25,app.small,L"Stored on the keyboard   ·   Bluetooth");
+    const wchar_t *labels[]={L"Latitude",L"Longitude",L"Offset (seconds)"};
+    const wchar_t *limits[]={L"−90.00 to 90.00",L"−180.00 to 180.00",L"−32768 to 32767"};
+    for (int i=0;i<3;++i) {
+        int x=26+i*187;
+        label(525+i,x,100,172,23,app.button,labels[i]);
+        HWND entry=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,
+            S(x+10),S(134),S(150),S(24),hwnd,(HMENU)(INT_PTR)(field+i),GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(entry,WM_SETFONT,(WPARAM)app.mid,TRUE);
+        SendMessageW(entry,EM_SETLIMITTEXT,80,0);
+        label(530+i,x,171,174,22,app.small,limits[i]);
+    }
+    label(537,26,204,546,47,app.body,L"Positive offsets turn RGB on later after sunset and off earlier before sunrise. Negative offsets do the reverse.");
+    label(538,26,257,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. This version stores settings only. Scheduling is not active.");
+    label(message,55,308,516,46,app.body,L"");
+    auto button=[&](int id,const wchar_t *text,int x,int w) {
+        HWND b=make_button(hwnd,id,text);
+        MoveWindow(b,S(x),S(365),S(w),S(40),TRUE);
+        SendMessageW(b,WM_SETFONT,(WPARAM)app.button,TRUE);
+    };
+    button(ID_SOLAR_READ,L"Read",26,96);
+    button(ID_SOLAR_CLEAR,L"Clear",130,96);
+    button(IDCANCEL,L"Close",272,92);
+    button(ID_SOLAR_SAVE,L"Save to keyboard",372,200);
+    RECT owner{},outer{},client{};
+    GetWindowRect(app.window,&owner);
+    GetWindowRect(hwnd,&outer);
+    GetClientRect(hwnd,&client);
+    int w=S(width)+outer.right-outer.left-client.right,h=S(height)+outer.bottom-outer.top-client.bottom;
+    SetWindowPos(hwnd,nullptr,(owner.left+owner.right-w)/2,(owner.top+owner.bottom-h)/2,w,h,SWP_NOZORDER);
+    SendMessageW(hwnd,DM_SETDEFID,IDCANCEL,0);
+    controls(e);
+    PostMessageW(hwnd,WM_COMMAND,ID_SOLAR_READ,0);
+}
+
+INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    auto *e=reinterpret_cast<Editor *>(GetWindowLongPtrW(hwnd,DWLP_USER));
+    const auto &p=colors();
+    if (msg==WM_INITDIALOG) {
+        SetWindowLongPtrW(hwnd,DWLP_USER,lp);
+        init(hwnd,*reinterpret_cast<Editor *>(lp));
+        return TRUE;
+    }
+    if (!e) return FALSE;
+    switch (msg) {
+        case finished:
+            complete(*e,*reinterpret_cast<BluetoothResult *>(lp));
+            return TRUE;
+        case WM_COMMAND: {
+            int id=LOWORD(wp);
+            if (id>=field && id<field+3 && HIWORD(wp)==EN_CHANGE && !e->filling && e->known && !e->waiting) {
+                status(*e,Tone::Quiet,L"Unsaved edits. Save to keyboard to keep these values.");
+                return TRUE;
+            }
+            if (id>=ID_SOLAR_READ && id<=ID_SOLAR_CLEAR &&
+                (HIWORD(wp)!=BN_CLICKED || !IsWindowEnabled(GetDlgItem(hwnd,id)))) return TRUE;
+            if (id==ID_SOLAR_READ) submit(*e,SOLAR_FETCH);
+            else if (id==ID_SOLAR_SAVE) submit(*e,e->confirming ? SOLAR_ERASE : SOLAR_WRITE);
+            else if (id==ID_SOLAR_CLEAR && !e->waiting && e->known) {
+                e->confirming=!e->confirming;
+                controls(*e);
+                status(*e,e->confirming ? Tone::Warning : Tone::Quiet,
+                       e->confirming ? L"Remove the saved coordinates and offset? Your keymap, lighting effects and pairings will stay unchanged."
+                                     : L"Clear cancelled. Saved settings are unchanged.");
+            }
+            else if (id==IDCANCEL && !e->waiting) EndDialog(hwnd,IDCANCEL);
+            else return FALSE;
+            return TRUE;
+        }
+        case WM_CLOSE:
+            if (!e->waiting) EndDialog(hwnd,IDCANCEL);
+            return TRUE;
+        case WM_DRAWITEM:
+            draw_button(reinterpret_cast<DRAWITEMSTRUCT *>(lp));
+            return TRUE;
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORSTATIC: {
+            int id=GetDlgCtrlID((HWND)lp);
+            bool edit=id>=field && id<field+3;
+            SetBkColor((HDC)wp,edit ? p.inset : p.card);
+            SetTextColor((HDC)wp,id==message ? p.ink(e->tone) : (id==521 || id>=530) ? p.muted : p.text);
+            return (INT_PTR)(edit ? e->input : app.card_brush);
+        }
+        case WM_ERASEBKGND: return TRUE;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc=BeginPaint(hwnd,&ps);
+            FillRect(dc,&ps.rcPaint,app.card_brush);
+            {
+                G::Graphics g(dc);
+                g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+                round_rect(g,area(26,22,68,64),S(11),mix(p.card,p.accent,.12f));
+                icon(g,Icon::Sun,S(35),S(31),S(24),p.accent);
+                G::Pen rule(gdip(p.border));
+                g.DrawLine(&rule,S(26),S(84),S(width-26),S(84));
+                for (int i=0;i<3;++i) {
+                    int x=26+i*187;
+                    round_rect(g,area(x,124,x+172,165),S(8),p.inset,p.border);
+                }
+                icon(g,e->tone==Tone::Success ? Icon::Check : Icon::Info,S(26),S(308),S(18),p.ink(e->tone));
+            }
+            EndPaint(hwnd,&ps);
+            return TRUE;
+        }
+        case WM_DESTROY:
+            DeleteObject(e->input);
+            app.solar_dialog=nullptr;
+            return TRUE;
+    }
+    return FALSE;
+}
+
+void show() {
+    if (app.stage_dialog || !bluetooth_ready()) return;
+    Editor editor;
+    struct alignas(DWORD) { DLGTEMPLATE header; WORD menu, window_class, title; } layout={};
+    layout.header.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|WS_CLIPCHILDREN;
+    app.stage_dialog=true;
+    DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&layout.header,app.window,proc,(LPARAM)&editor);
+    SecureZeroMemory(&editor.saved,sizeof(editor.saved));
+    app.stage_dialog=false;
+    refresh();
+}
+} // namespace solar_ui

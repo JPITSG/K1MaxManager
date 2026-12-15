@@ -26,7 +26,7 @@ SERVICE_NAME = "K1MaxLighting.exe"
 SERVICE_SOURCES = ("main.cpp", "gatt.cpp")
 EXE_NAME = "K1MaxManager.exe"
 KEYBOARD_JSON = ROOT / "firmware/k1max_ansi_rgb/keyboard.json"
-CORE_SOURCES = ("k1_image.c", "k1_dfuse.c", "k1_bridge.c", "k1_ble.c", "k1_stage.c", "k1_owner.c", "k1_ota.c")
+CORE_SOURCES = ("k1_image.c", "k1_dfuse.c", "k1_bridge.c", "k1_ble.c", "k1_stage.c", "k1_owner.c", "k1_ota.c", "k1_solar.c")
 WIN_SOURCES = ("main.cpp", "device.cpp", "bluetooth.cpp", "owner.cpp", "service_control.cpp")
 LIBRARIES = ("setupapi", "hid", "gdiplus", "comctl32", "uxtheme", "shell32", "ole32", "runtimeobject", "bcrypt", "gdi32", "user32", "advapi32", "version")
 # Single-digit minor/patch: QMK's USB bcdDevice and the radio's five-byte field.

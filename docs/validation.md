@@ -1,5 +1,19 @@
 # Validation record
 
+[Solar settings · Phase 2](solar-settings.md), 2026-12-15 — **68 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The new host test connects the Manager sender and keyboard receiver to QMK's wear-leveling code with emulated flash. It checks signed limits, zero values, malformed records, invalid checksums, disconnect, stale requests, an expired transaction, failed writes, lost acknowledgements and verified clearing. It replays intermediate writes, exercises 300 changes across log consolidation and checks every logical byte outside the eight-byte record after restart. A separate SPI test checks correct routing and rejects malformed or cached frames.
+
+An additional local run connected the sender to the TC32 Bluetooth and SPI handlers, compiled STM32 driver, receiver and QMK storage. With deliberate losses it saved, read back after a simulated restart, repeated a save and cleared the record. A simulated 0.0.8 B → 0.0.5 A → 0.0.9 B migration passed. Wine checked 168 dashboard combinations and exercised the Solar settings dialog, including invalid input, decimal comma, save, read, cancellation and confirmed clear. The embedded Lighting Service is identical to 0.0.1. The C# reference self-test passed. Manager was deployed and verified without launching it, updating the service or flashing any hardware. Physical storage and readback after a power cycle remain pending.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB template | 0.0.9 | 113,236 | `7afa4576bbd045ef2ceec3f88956572a0c172c4f2faa0db50a4576272bb86779` |
+| Keyboard wireless application | 0.0.9 | 80,452 | `ce39be6da80b7e3398623d7013c9168deafa8335e9ce2fbeab1fc2563b5728d5` |
+| Radio | 0.3.2 | 99,652 | `27e7afd0542a6315f5ec00f628adb4a0573e9441a840677248de6a1e64865f48` |
+| Lighting Service | 0.0.1 | 233,472 | `0cc2ebd45465c14c444cb7464231cca5f8841c24b6dbdd0cba7c79b1c52f9d54` |
+| K1MaxManager.exe | Keyboard 0.0.9, radio 0.3.2, service 0.0.1 | 1,681,920 | `cfab0f893732c5a0dd1e4973dd90cecb177cf2720cfce04a3d2fcb120bc49721` |
+
+Lighting Service Phase 1 hardware result, 2026-12-15 — The user reported successful Phase 1 testing and confirmed the service was installed. This report predates the solar storage change.
+
 [K1 Max Manager and Lighting Service 0.0.1](lighting-service.md), 2026-12-15 — **67 test groups passed**, including a sanitizer run of the service query against the compiled keyboard receiver. Confirmed both slots, rejection of stale replies and unsupported identities, bounded retries, no flash writes and no ongoing polling after success. No firmware changed.
 
 The local preview passed 168 checks across 42 states, two themes and two DPI settings. A separate Wine harness exercised the actual embedded resource, file operations, version reading, update rollback and removal against simulated Windows service management and directory ownership. Wine did not honor administrator ownership, and the production installer refused the test directory. A local pipe and worker test exercised status, immediate and delayed checks and stop with simulated Bluetooth and the server PID lookup that Wine lacks. Native service registration, UAC, actual Session 0 access and independent Bluetooth verification are **pending**. Only Manager was deployed. The remote SHA-256 matched and the service remained uninstalled.

@@ -19,6 +19,10 @@ void preview_state(const std::wstring &command_line) {
         app.probe.usb_power = true;
         app.probe.diag_protocol = 2;
     };
+    k1_version bundled{};
+    k1_version_parse(K1_BUNDLE_KB_VERSION,&bundled);
+    uint16_t generation=bundled.major*100+bundled.minor*10+bundled.patch;
+    uint16_t bcd=(bundled.major/10)<<12 | (bundled.major%10)<<8 | bundled.minor<<4 | bundled.patch;
     logger.path = L"%LOCALAPPDATA%\\K1MaxManager\\logs\\session.log";
     app.service.status=lighting::Status::Absent;
     if (state==L"service" || state==L"svcstop" || state==L"svcupdate" || state==L"svcoffline" || state==L"svcdenied") {
@@ -36,7 +40,7 @@ void preview_state(const std::wstring &command_line) {
             if (s.info.state==lighting::State::Confirmed) {
                 s.info.confirmed=s.info.attempted+20000000;
                 s.info.slot='B';
-                s.info.generation=8;
+                s.info.generation=generation;
                 memcpy(s.info.radio,K1_BUNDLE_RADIO_VERSION,5);
             } else {
                 s.info.next=lighting::utc_now()+150000000;
@@ -54,9 +58,7 @@ void preview_state(const std::wstring &command_line) {
         append_log(L"21:14:03  Keyboard detected, firmware 1.0.0");
         append_log(L"21:14:05  Radio firmware 0.2.7");
     } else if (state == L"current" || state == L"complete" || state == L"ble" || state == L"blebusy" || state == L"blepartial") {
-        k1_version v;
-        k1_version_parse(K1_BUNDLE_KB_VERSION, &v);
-        keyboard((uint16_t)((v.major / 10) << 12 | (v.major % 10) << 8 | v.minor << 4 | v.patch), K1_TRANSPORT_BT);
+        keyboard(bcd,K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
         app.probe.boot_slot = app.service.live ? 'B' : 'A';
@@ -82,7 +84,7 @@ void preview_state(const std::wstring &command_line) {
         append_log(L"21:15:40  STM32 bootloader detected; WinUSB driver not bound");
     }
     if (state == L"setup") {
-        keyboard(0x0008,K1_TRANSPORT_BT);
+        keyboard(bcd,K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
         app.probe.boot_slot = app.service.live ? 'B' : 'A';
@@ -247,7 +249,7 @@ bool check_preview() {
         if (app.dark_mode_on != dark_mode || app.job != job || app.permille != position || app.status != status ||
             app.status_tone != tone || GetWindowTextLengthW(app.log) != lines) return false;
         if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
-        for (HWND button : {app.ble, app.rgb_on, app.rgb_off})
+        for (HWND button : {app.ble, app.rgb_on, app.rgb_off, app.solar_button})
             if (!!IsWindowEnabled(button) != (!busy() && !app.dfu.count && app.kb.count <= 1)) return false;
         if (!!IsWindowEnabled(app.stage_button) != ((staging() && app.action==BluetoothAction::Stage) || bluetooth_ready())) return false;
         if (!!IsWindowEnabled(app.radio_bt) != ((radio_installing() && !app.pause_stage) || bluetooth_ready())) return false;

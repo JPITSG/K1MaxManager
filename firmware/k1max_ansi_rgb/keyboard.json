@@ -8,7 +8,7 @@
     "usb": {
         "vid": "0x3434",
         "pid": "0x0A10",
-        "device_version": "0.0.8"
+        "device_version": "0.0.9"
     },
     "features": {
         "bootmagic": true,

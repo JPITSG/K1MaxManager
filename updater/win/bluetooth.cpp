@@ -283,6 +283,7 @@ struct Session {
     bool signing;
     std::string revision;
     bool (*activate)(void *);
+    k1_solar_job *solar;
     ULONGLONG started = GetTickCount64();
     Startup limit = {};
     ComPtr<RateRequest> preferred = {};
@@ -374,12 +375,13 @@ std::string connect_device(Session &s) {
     s.log("BLE: looking for one paired Keychron K1 Max.");
     bool initial = s.identity.empty();
     if (s.updating()) s.limit = {GetTickCount64()+25000, s.stage};
+    if (s.solar) s.limit = {GetTickCount64()+25000, nullptr};
     s.step(K1_FIND);
     s.device = paired_keyboard(s.window, s.identity, s.limit);
     B::BluetoothConnectionStatus status;
     check(s.device->get_ConnectionStatus(&status), "Check Bluetooth connection");
     bool connected = status == B::BluetoothConnectionStatus_Connected;
-    if (!connected && (!s.updating() || !initial))
+    if (!connected && ((!s.updating() && !s.solar) || !initial))
         throw Failure{"K1 Max is paired but offline. Select this PC's BT slot and wake the keyboard."};
     s.step(K1_SERVICES);
     if (connected && s.updating()) request_rate(s);
@@ -425,6 +427,7 @@ std::string connect_device(Session &s) {
     bool supported = version == "0.3.0" || version == "0.3.1" || version == K1_BUNDLE_RADIO_VERSION;
     if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio) && !supported)
         throw Failure{"Update requires radio 0.3.0, 0.3.1 or 0.3.2."};
+    if (s.solar && !supported) throw Failure{"Solar settings require radio 0.3.0 or later."};
     if (!test && version != "0.2.9" && !supported)
         throw Failure{"Update both chips over USB for Bluetooth RGB."};
     s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),
@@ -465,6 +468,21 @@ BluetoothResult run(Session &s, bool usb_expected) {
                     [](void *, unsigned ms) { Sleep(ms); },
                     [](void *ctx, int, const char *line) { static_cast<Session *>(ctx)->log(line); },
                     s.observer ? observe : nullptr};
+    if (s.action == BluetoothAction::Solar) {
+        if (!s.solar) throw Failure{"Missing settings request."};
+        uint32_t id=0;
+        memcpy(&id,nonce,4);
+        const char *error=k1_solar_exchange(&io,id,s.solar);
+        if (error) throw Failure{error};
+        BluetoothResult result;
+        result.ble_ok=true;
+        result.message=s.solar->action==SOLAR_ERASE ? "Cleared and verified on the keyboard." :
+                       s.solar->action==SOLAR_WRITE ? "Saved and verified on the keyboard." :
+                       s.solar->invalid ? "Invalid record. Clear it before saving." :
+                       solar_empty(&s.solar->value) ? "No solar settings saved yet." : "Read from the keyboard.";
+        result.solar=*s.solar;
+        return result;
+    }
     if (s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio || s.action == BluetoothAction::Stage) {
         k1_version v;
         if (!k1_version_parse(K1_BUNDLE_KB_VERSION, &v)) throw Failure{"Invalid keyboard version."};
@@ -525,13 +543,13 @@ void close_ble_ui() {
 }
 
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash) {
+                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash, k1_solar_job *solar) {
     BluetoothResult result;
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(hr)) return {false, usb_expected, false, "Cannot initialize Windows Bluetooth"};
     try {
         OwnerKey owner;
-        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, factory_hash, false, {}, activate};
+        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, factory_hash, false, {}, activate, solar};
         result = run(session, usb_expected);
     } catch (const Failure &e) {
         result.message = e.message;

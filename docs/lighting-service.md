@@ -2,7 +2,7 @@
 
 The **Lighting** card in `K1MaxManager.exe` installs and manages `K1MaxLighting.exe`. The two executables share a folder under `C:\Program Files\K1MaxManager`. The standalone service starts automatically with Windows and runs under LocalService. Manager can stay closed. Opening Manager, installing a Manager update or deploying the executable leaves the service installation unchanged.
 
-This phase verifies that the service can reach an already paired K1 Max ANSI RGB. It reads the keyboard version, active slot and radio revision. RGB stays unchanged. Coordinates, offsets and scheduling are reserved for later phases. The service keeps its status in memory and writes no settings or log files. Windows maintains [the service registration](https://learn.microsoft.com/en-us/windows/win32/services/database-of-installed-services) itself.
+This phase verifies that the service can reach an already paired K1 Max ANSI RGB. It reads the keyboard version, active slot and radio revision. RGB stays unchanged. The user confirmed Phase 1 installation and testing. [Phase 2](solar-settings.md) stores coordinates and offset on the keyboard independently of the service. Service synchronization and scheduling are reserved for later phases. The service keeps its status in memory and writes no settings or log files. Windows maintains [the service registration](https://learn.microsoft.com/en-us/windows/win32/services/database-of-installed-services) itself.
 
 ## First physical check
 

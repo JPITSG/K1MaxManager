@@ -20,6 +20,7 @@
 #include "transport.h"
 #include "lighting.h"
 #include "radio_install.h"
+#include "solar.h"
 #include "lpm.h"
 #include "wireless.h"
 #include "wireless_event_type.h"
@@ -196,6 +197,7 @@ static uint32_t update_activity;
 static void sleep_protocol_reset(void) {
     stage_disconnect();
     ota_disconnect();
+    solar_disconnect();
     ready_handshake = false;
     sleep_phase = sleep_attempts = 0;
     control_head = control_count = 0;
@@ -946,12 +948,20 @@ static void bluetooth_request(const uint8_t *data, uint8_t len) {
     if (data[1] == LKBT51_CMD_STAGE) {
         if (len != 23 || ota_restarting()) return;
         uint16_t index = stage_index(data+3);
-        if (ota_index(index)) {
-            if (index == OTA_BEGIN || index == RF_BEGIN) stage_disconnect();
+        if (solar_index(index)) {
+            ota_device dev=ota_board();
+            bool writable=dev.slot && (!dev.alternate || dev.slot[K1_CONFIRM]==0) &&
+                          !rf_busy() && !battery_is_empty() && !battery_is_critical_low();
+            if (!solar_receive(data+3,result+1,timer_read32(),writable)) return;
+        } else if (ota_index(index)) {
+            if (index == OTA_BEGIN || index == RF_BEGIN) {
+                solar_disconnect();
+                stage_disconnect();
+            }
             ota_device dev = ota_board();
             if (!ota_receive(&dev, data+3, result+1)) return;
         } else {
-            if (index == STAGE_START) ota_disconnect();
+            if (index == STAGE_START) { solar_disconnect(); ota_disconnect(); }
             if (!stage_receive(data+3, result+1)) return;
         }
         lpm_timer_reset();
@@ -1047,6 +1057,7 @@ void lkbt51_task(void) {
             if (evt_mask & LK_EVT_MSK_CONNECTION) {
                 stage_disconnect();
                 ota_disconnect();
+                solar_disconnect();
                 memset(&event, 0, sizeof(event));
                 lkbt51_send_conn_evt_ack();
                 switch (pbuf[2]) {

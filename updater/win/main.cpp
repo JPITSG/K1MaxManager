@@ -26,7 +26,7 @@ using namespace ui;
 namespace {
 
 enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS, WM_APP_RESTART, WM_SERVICE_REPORT, WM_PROBE_DEFERRED };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG, ID_SERVICE, ID_MANAGE, ID_SVC_FIRST=400, ID_SVC_LAST=409 };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG, ID_SERVICE, ID_MANAGE, ID_SOLAR, ID_SOLAR_READ, ID_SOLAR_SAVE, ID_SOLAR_CLEAR, ID_SVC_FIRST=400, ID_SVC_LAST=409 };
 enum { TIMER_SCAN = 1, TIMER_COPY };
 enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE, JOB_SERVICE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
@@ -173,6 +173,7 @@ enum class Radio { Unknown, Reading, Known, Failed };
 
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
+    HWND solar_button = nullptr, solar_dialog = nullptr;
     HWND copy_log = nullptr, svc_primary = nullptr, svc_manage = nullptr;
     lighting::Snapshot service;
     bool service_reading = false;
@@ -616,6 +617,7 @@ void paint_bluetooth(HDC dc) {
         else if (staging()) line = app.stage_receiving ? L"Transferring over Bluetooth. Keep this BT slot selected."
                                                        : L"Preparing the update. Keep this BT slot selected.";
         else if (app.close_after_ble) line = L"Finishing the Bluetooth request before closing…";
+        else if (app.action == BluetoothAction::Solar) line = L"Accessing solar settings over Bluetooth…";
         else if (app.action == BluetoothAction::Test) line = L"Testing the link… Keep the keyboard connected.";
         else line = app.action == BluetoothAction::On ? L"Turning RGB on…" : L"Turning RGB off…";
         tone = Tone::Info;
@@ -757,7 +759,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
     UINT id = di->CtlID;
     bool theme = id == ID_LIGHT || id == ID_DARK;
     bool selected = theme && ((id == ID_DARK) == app.dark_mode_on);
-    bool primary = id == ID_SERVICE || id == ID_INSTALL || id == ID_RADIO_BT || id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
+    bool primary = id == ID_SOLAR_SAVE || id == ID_SERVICE || id == ID_INSTALL || id == ID_RADIO_BT || id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
     bool disabled = di->itemState & ODS_DISABLED, pressed = di->itemState & ODS_SELECTED;
     bool hot = !disabled && GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0;
     bool focus = (di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT);
@@ -801,7 +803,8 @@ void draw_button(const DRAWITEMSTRUCT *di) {
                 if (selected || hot) round_rect(g, inner, S(9), selected ? p.card : mix(p.track, p.card, .55f));
                 if (selected) ink = p.accent;
             } else {
-                symbol = id == ID_MANAGE ? Icon::Controls : (id>=ID_SVC_FIRST && id<=ID_SVC_LAST) ? Icon::Arrow :
+                symbol = id == ID_SOLAR ? Icon::Sun : id == ID_SOLAR_READ ? Icon::Rescan :
+                         id == ID_SOLAR_CLEAR ? Icon::Remove : id == ID_MANAGE ? Icon::Controls : (id>=ID_SVC_FIRST && id<=ID_SVC_LAST) ? Icon::Arrow :
                          id == ID_COPY_LOG ? (!wcscmp(label, L"Copied") ? Icon::Check : Icon::Copy) :
                          id == ID_STAGE ? Icon::Activity : id == ID_RESCAN ? Icon::Rescan : id == ID_BLE ? Icon::Activity :
                          id == ID_RGB_ON ? Icon::Sun : id == ID_RGB_OFF ? Icon::Moon : Icon::Help;
@@ -853,6 +856,7 @@ void layout_children() {
     place(app.svc_primary, area(svc_end-194, bottom-42, svc_end, bottom));
     place(app.svc_manage, area(card_x(2)+19, bottom-42, svc_end-204, bottom));
     place(app.keep, area(kMargin+18, bottom-42, kMargin+184, bottom));
+    place(app.solar_button, area(kThemeX-403, 15, kThemeX-234, 51));
     place(app.rescan, area(kThemeX-226, 15, kThemeX-123, 51));
     place(app.help, area(kThemeX-115, 15, kThemeX-35, 51));
     place(app.light_mode, area(kThemeX+3, 17, kThemeX+84, 49));
@@ -876,6 +880,7 @@ void refresh() {
     EnableWindow(app.flash_kb, keyboard_flash_ready());
     EnableWindow(app.flash_radio, radio_flash_ready());
     EnableWindow(app.keep, !busy() || app.job == JOB_PROBE);
+    EnableWindow(app.solar_button, bluetooth_ready());
     EnableWindow(app.rescan, !flashing() && app.job != JOB_BLE && app.job != JOB_SERVICE);
     auto action=service_ui::primary();
     const wchar_t *caption=lighting::label(action);
@@ -898,7 +903,7 @@ void refresh() {
                               installing() ? !app.pause_stage : app.bundle.ok && bluetooth_ready());
     for (HWND w : {app.ble, app.rgb_off, app.rgb_on}) EnableWindow(w, bluetooth_ready());
     InvalidateRect(app.window, nullptr, FALSE);
-    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button, app.install, app.radio_bt, app.svc_primary, app.svc_manage}) InvalidateRect(w, nullptr, FALSE);
+    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button, app.install, app.radio_bt, app.svc_primary, app.svc_manage, app.solar_button}) InvalidateRect(w, nullptr, FALSE);
 }
 
 // Keep the full Activity transcript independently of the bounded edit
@@ -953,6 +958,7 @@ struct Worker {
     bool read_radio = false, keep_settings = true, setup = false;
     BluetoothAction action = BluetoothAction::Test;
     std::string usb_radio;
+    k1_solar_job solar{};
     HidPort hid;
     DfuPort dfu;
 };
@@ -1039,9 +1045,11 @@ DWORD WINAPI worker_main(void *param) {
             stage.size = app.bundle.wireless_size;
         }
         auto *result = new BluetoothResult(run_bluetooth(w->window, w->action, hid_io, usb, observer, w->usb_radio,
-                                                         &stage, begin_activation, app.bundle.keyboard + 0x3F18));
+                                                         &stage, begin_activation, app.bundle.keyboard + 0x3F18,
+                                                         w->action==BluetoothAction::Solar ? &w->solar : nullptr));
         w->hid.close();
         const char *label = w->action == BluetoothAction::Test ? "Link test: " :
+                            w->action == BluetoothAction::Solar ? "Solar settings: " :
                             w->action == BluetoothAction::Stage ? "Stage test: " :
                             w->action == BluetoothAction::Radio ? "Wireless radio: " :
                             w->action == BluetoothAction::Install ? "Wireless update: " : "RGB: ";
@@ -1101,12 +1109,14 @@ DWORD WINAPI worker_main(void *param) {
         }
         if (!PostMessageW(w->window, WM_APP_DONE, 0, (LPARAM)result)) delete result;
     }
+    SecureZeroMemory(&w->solar,sizeof(w->solar));
     delete w;
     return 0;
 }
 
-void start_job(Job job, bool read_radio = false) {
+void start_job(Job job, bool read_radio = false, const k1_solar_job *solar = nullptr) {
     auto *w = new Worker();
+    if (solar) w->solar=*solar;
     w->job = job;
     w->window = app.window;
     w->path = app.kb.raw_path;
@@ -1251,6 +1261,7 @@ void on_progress(int stage, uint32_t done, uint32_t total) {
 void theme_caption(HWND hwnd);
 #include "dialogs.inc"
 #include "service_ui.inc"
+#include "solar_ui.inc"
 
 void stage_action(BluetoothAction action = BluetoothAction::Stage) {
     if (app.preview) return;
@@ -1393,6 +1404,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.window = hwnd;
             fit_window(hwnd, window_dpi(hwnd));
             create_fonts();
+            app.solar_button = make_button(hwnd, ID_SOLAR, L"Solar settings");
             app.rescan = make_button(hwnd, ID_RESCAN, L"Rescan");
             app.help = make_button(hwnd, ID_HELP, L"Help");
             app.light_mode = make_button(hwnd, ID_LIGHT, L"Light");
@@ -1524,7 +1536,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_APP_BLE_DONE: {
             auto *result = reinterpret_cast<BluetoothResult *>(lp);
-            if (staging()) {
+            if (app.action==BluetoothAction::Solar && app.solar_dialog) {
+                app.job=JOB_NONE;
+                SendMessageW(app.solar_dialog,solar_ui::finished,0,(LPARAM)result);
+                SecureZeroMemory(&result->solar,sizeof(result->solar));
+            } else if (staging()) {
                 app.stage_note = widen(result->message);
                 bool paused = app.pause_stage == 1 && !result->ble_ok;
                 if (paused) app.stage_note = L"Paused. Resume when ready.";
@@ -1557,6 +1573,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wp)) {
+                case ID_SOLAR: solar_ui::show(); break;
                 case ID_SERVICE: service_ui::perform(service_ui::primary()); break;
                 case ID_MANAGE: service_ui::manage(); break;
                 case ID_COPY_LOG:

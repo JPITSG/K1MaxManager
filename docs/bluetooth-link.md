@@ -15,7 +15,7 @@ Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on 
 
 ## Phase 6 on a keyboard
 
-Follow the [wireless radio test](wireless-radio.md#first-physical-test). With the previous enrollment in place, use **Keyboard via BT** to install 0.0.8. Then **Stage test** checks radio delivery and **Radio via BT** installs 0.3.2. The transfer and activation logic run on the STM32 while Bluetooth is offline.
+Follow the [wireless radio test](wireless-radio.md#first-physical-test). With the previous enrollment in place, use **Keyboard via BT** to install 0.0.9. Then **Stage test** checks radio delivery and **Radio via BT** installs 0.3.2. The transfer and activation logic run on the STM32 while Bluetooth is offline.
 
 ## Phase 5 on a keyboard
 

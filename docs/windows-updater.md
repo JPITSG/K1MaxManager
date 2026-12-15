@@ -16,15 +16,19 @@ Choose **Install service** in the Lighting card to install and start it. Use **M
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
+## Solar settings
+
+The toolbar opens [Solar settings](solar-settings.md) for Bluetooth read, save and clear operations on keyboard 0.0.9. The three values stay on the keyboard. Manager checks readback and excludes the coordinates and offset from logs. The existing service requires no update.
+
 ## Wireless keyboard and radio updates
 
 See [Phase 6 installation and failure handling](wireless-radio.md) before the first update. The two Bluetooth actions use the account enrolled during USB setup. Keep the same PC and BT slot selected. Use at least 60% battery or stable USB power for the radio.
 
-1. With an enrolled keyboard and radio 0.3.0 or 0.3.1, choose **Keyboard via BT**. Expect several restarts as the keyboard returns to A and installs 0.0.8 in B. Wait for the running version, slot and SHA-256 check.
-2. Run **Stage test** to check delivery of the compressed radio copy without installation.
+1. With an enrolled keyboard and radio 0.3.0, 0.3.1 or 0.3.2, choose **Keyboard via BT**. Expect several restarts as the keyboard returns to A and installs 0.0.9 in B. Wait for the running version, slot and SHA-256 check.
+2. If the radio already reports 0.3.2, stop here. Otherwise run **Stage test** to check delivery of the compressed radio copy without installation.
 3. Choose **Radio via BT**. Keep power on while the radio is offline. Wait for **Radio 0.3.2 verified over Bluetooth.** The app displays the most recent Bluetooth checks when USB is disconnected.
 
-New enrollments use **Set up via USB** to install 0.0.8 directly in Slot A. **Flash keyboard** installs 0.0.8 as wired recovery and replaces enrollment. **Flash radio** is the separate USB radio update.
+New enrollments use **Set up via USB** to install 0.0.9 directly in Slot A. **Flash keyboard** installs 0.0.9 as wired recovery and replaces enrollment. **Flash radio** is the separate USB radio update.
 
 ## Wireless staging test
 
@@ -32,7 +36,7 @@ The Phase 6 test uses the same package and memory layout as the radio installati
 
 ## Bluetooth RGB
 
-For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.0.8** and **radio 0.3.2**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
+For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.0.9** and **radio 0.3.2**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
 Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. Repeating On renews the lighting timeout. Repeating Off leaves the base lighting disabled. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 

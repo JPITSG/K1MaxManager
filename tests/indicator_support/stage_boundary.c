@@ -26,3 +26,7 @@ bool rf_program(unsigned offset,const uint8_t *data,unsigned length) {
 
 // Standalone SPI tests omit pairing.c. Boot tests link its real callback.
 __attribute__((weak)) void k1_radio_update_ended(void) {}
+
+#include "solar.h"
+bool solar_load(solar_record *out) { *out=(solar_record){{0}};return true; }
+bool solar_store(const solar_record *value) { (void)value;assert(false);return false; }

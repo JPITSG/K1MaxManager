@@ -57,7 +57,7 @@ class FirmwareTests(unittest.TestCase):
         if not (qmk / "quantum/keycodes.h").exists():
             self.skipTest("Run setup for the pinned QMK protocol definitions")
         runtime = APP.parent / "runtime"
-        stage = [APP / "stage.c", APP / "ota.c", APP / "radio_install.c", ROOT / "tests/indicator_support/stage_boundary.c"] if "lkbt51" in modules else []
+        stage = [APP / "solar.c", APP / "stage.c", APP / "ota.c", APP / "radio_install.c", ROOT / "tests/indicator_support/stage_boundary.c"] if "lkbt51" in modules else []
         self.compile_run([ROOT / "tests" / test, *stage, *[runtime / (name + ".c") for name in modules]],
                          [ROOT / "tests/indicator_support", runtime, APP, APP.parent, qmk / "quantum",
                           qmk / "tmk_core/protocol", qmk / "tmk_core/common"],
@@ -65,6 +65,26 @@ class FirmwareTests(unittest.TestCase):
                           "-DNKRO_ENABLE", "-DWIRELESS_NKRO_ENABLE", "-DRAW_ENABLE",
                           "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                           "-Wno-unused-parameter", "-Wno-missing-field-initializers", "-Wno-comment", *extra], scenarios)
+
+    def test_solar_storage(self):
+        qmk = ROOT / ".deps/qmk"
+        if not (qmk / "quantum/eeconfig.h").exists():
+            self.skipTest("Run setup for the pinned QMK wear-leveling code")
+        wl = qmk / "quantum/wear_leveling"
+        core = ROOT / "updater/core"
+        fnv = qmk / "lib/fnv"
+        with tempfile.TemporaryDirectory() as tmp:
+            # Compile the actual EEPROM layout without pulling in the
+            # keyboard matrix/RTOS headers needed only by the other APIs.
+            header = (qmk / "quantum/eeconfig.h").read_text()
+            header = header.replace('#include "action_layer.h"', 'typedef uint32_t layer_state_t;')
+            header = header.replace('#include "util.h"', '#define PACKED __attribute__((packed))')
+            (Path(tmp)/"eeconfig.h").write_text(header)
+            self.compile_run([ROOT/"tests/solar.c", APP/"solar.c", APP.parent/"runtime/solar_store.c",
+                              core/"k1_solar.c", wl/"wear_leveling.c", fnv/"hash_64a.c"],
+                             [Path(tmp), core, APP, wl, fnv, qmk/"platforms"],
+                             ["-DEEPROM_WEAR_LEVELING","-DBACKING_STORE_WRITE_SIZE=4", "-DWEAR_LEVELING_BACKING_SIZE=4096",
+                              "-DWEAR_LEVELING_LOGICAL_SIZE=2048"])
 
     def test_staging(self):
         import sys
