@@ -14,6 +14,8 @@ struct Dialog {
     const wchar_t *title;
     std::vector<Section> sections;
     const wchar_t *confirm = nullptr;
+    lighting::Action *selection = nullptr;
+    bool running=false, can_probe=false;
 };
 
 enum { HEADING = 301, BODY };
@@ -42,6 +44,20 @@ void init(HWND hwnd, Dialog &d) {
         y = paragraph(hwnd, BODY, app.body, section.body, x, y+S(6), right-x) + S(21);
     }
     int bh = S(40);
+    if (d.selection) {
+        using lighting::Action;
+        const Action actions[]={Action::Probe,Action::Delayed,d.running ? Action::Stop : Action::Start,
+                                Action::Restart,Action::Update,Action::Remove};
+        const wchar_t *labels[]={L"Check now",L"Check in 15 s",d.running ? L"Stop" : L"Start",
+                                 L"Restart",L"Reinstall",L"Uninstall"};
+        int width=(w-S(64))/3;
+        for (int i=0;i<6;++i) {
+            HWND button=make_button(hwnd,ID_SVC_FIRST+(int)actions[i],labels[i]);
+            MoveWindow(button,S(24)+(i%3)*(width+S(8)),y+(i/3)*(bh+S(8)),width,bh,TRUE);
+            if ((i<2 && !d.can_probe) || (i==3 && !d.running)) EnableWindow(button,FALSE);
+        }
+        y+=2*(bh+S(8))+S(7);
+    }
     HWND cancel = make_button(hwnd, IDCANCEL, d.confirm ? L"Cancel" : L"Close");
     if (d.confirm) {
         HWND confirm = make_button(hwnd, ID_CONFIRM, d.confirm);
@@ -97,6 +113,12 @@ INT_PTR CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             EndDialog(hwnd, IDCANCEL);
             return TRUE;
         case WM_COMMAND:
+            if (d && d->selection && LOWORD(wp)>=ID_SVC_FIRST && LOWORD(wp)<=ID_SVC_LAST &&
+                HIWORD(wp)==BN_CLICKED && lp && (HWND)lp==GetDlgItem(hwnd,LOWORD(wp)) && IsWindowEnabled((HWND)lp)) {
+                *d->selection=(lighting::Action)(LOWORD(wp)-ID_SVC_FIRST);
+                EndDialog(hwnd,IDOK);
+                return TRUE;
+            }
             if (LOWORD(wp) == ID_CONFIRM && d && d->confirm && HIWORD(wp) == BN_CLICKED &&
                 lp && (HWND)lp == GetDlgItem(hwnd, ID_CONFIRM)) {
                 EndDialog(hwnd, ID_CONFIRM);
@@ -119,7 +141,7 @@ bool show(Dialog dialog) {
 
 void help() {
     const auto &p = colors();
-    show({L"K1 Max Firmware Updater — Help", {
+    show({L"K1 Max Manager — Help", {
         {Icon::Keyboard, p.accent, L"Keyboard  ·  USB DFU",
          L"1. Unplug USB and remove the Space keycap.\n"
          L"2. Hold the reset button underneath, reconnect USB and release after 2 seconds.\n"
@@ -136,7 +158,9 @@ void help() {
         {Icon::Bluetooth, p.accent, L"Wireless updates",
          L"Use your setup PC and Windows account. Choose Keyboard via BT, then Radio via BT. "
          L"Keep power on during the Bluetooth outage. Stage test checks delivery only."},
-        {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxUpdater\\logs"},
+        {Icon::Bulb, p.success, L"Lighting service",
+         L"Install the service once. In Manage, schedule a Bluetooth check and close Manager to test independent operation. No lighting schedule is applied yet."},
+        {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxManager\\logs"},
     }});
 }
 
@@ -181,7 +205,7 @@ bool confirm_keyboard(bool setup) {
         {Icon::Keyboard, colors().accent, L"Install keyboard " + widen(K1_SETUP_VERSION) + L" for USB setup?",
          L"This installs Slot A and enrolls a signing key for your Windows account. The private key stays on this PC. After restart, use Radio via BT if your radio needs updating."},
         {Icon::Info, colors().warning, app.keep_settings ? L"Keep settings" : L"Reset all settings",
-         app.keep_settings ? L"Keep USB connected until restart. The updater skips your VIA keymap and lighting settings."
+         app.keep_settings ? L"Keep USB connected until restart. Manager skips your VIA keymap and lighting settings."
                            : L"This will erase your VIA keymap and lighting settings. Keep USB connected until restart."}
     }, L"Set up via USB"});
     return show({L"Flash keyboard", {

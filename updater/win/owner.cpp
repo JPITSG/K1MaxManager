@@ -36,6 +36,7 @@ bool OwnerKey::open(bool create) {
     RESOLVE(NCryptSignHash)
     RESOLVE(NCryptExportKey)
 #undef RESOLVE
+    // Retain the original key identifier across the Manager rename.
     static const wchar_t name[] = L"K1MaxUpdater.Keyboard.v1";
     if (!check(call_NCryptOpenStorageProvider(&provider, MS_KEY_STORAGE_PROVIDER, 0), "Cannot open Windows key storage")) return false;
     SECURITY_STATUS rc = call_NCryptOpenKey(provider, &key, name, 0, NCRYPT_SILENT_FLAG);

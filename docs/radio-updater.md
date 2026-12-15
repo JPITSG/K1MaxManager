@@ -26,7 +26,7 @@ The rejected 0.2.4 artifact is excluded from the distribution. Fresh builds and 
 
 ## Windows diagnostic updater
 
-[`K1MaxUpdater.exe`](windows-updater.md) now carries this protocol, ported to C, together with keyboard DFU flashing and both images. The C# tool below remains the reference implementation and the route for `-Status`, `-Diagnostic` and `-ResetRadio`.
+[`K1MaxManager.exe`](windows-updater.md) now carries this protocol, ported to C, together with keyboard DFU flashing and both images. The C# tool below remains the reference implementation and the route for `-Status`, `-Diagnostic` and `-ResetRadio`.
 
 The repository includes a portable [PowerShell entry point](../scripts/radio-update.ps1) and [C# source](../scripts/KeychronRadioUpdate.cs). They use Windows' existing .NET Framework compiler and HID APIs; no SDK installation, network share, SSH host or personal path is required. Install the current keyboard firmware before using the flash command; it requires diagnostic/maintenance protocol 2. Run from a writable working directory. Close other keyboard updaters and VIA first, and pause typing on this keyboard during the transfer. **Set the keyboard's mode switch to BT while leaving USB connected.** Cable mode leaves the radio in its disconnected sleep policy and can time out during setup. The diagnostic now checks the actual transport before starting a flash and gives a direct instruction if the switch is wrong.
 

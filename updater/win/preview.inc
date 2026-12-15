@@ -19,7 +19,33 @@ void preview_state(const std::wstring &command_line) {
         app.probe.usb_power = true;
         app.probe.diag_protocol = 2;
     };
-    logger.path = L"%LOCALAPPDATA%\\K1MaxUpdater\\logs\\session-20261215-211402.log";
+    logger.path = L"%LOCALAPPDATA%\\K1MaxManager\\logs\\session.log";
+    app.service.status=lighting::Status::Absent;
+    if (state==L"service" || state==L"svcstop" || state==L"svcupdate" || state==L"svcoffline" || state==L"svcdenied") {
+        auto &s=app.service;
+        s.status=state==L"svcstop" ? lighting::Status::Stopped : lighting::Status::Running;
+        s.live=state!=L"svcstop";
+        s.automatic=true;
+        s.version=state==L"svcupdate" ? L"0.0.0" : widen(K1_SERVICE_VERSION);
+        if (s.live) {
+            s.info.state=state==L"svcoffline" ? lighting::State::Offline :
+                         state==L"svcdenied" ? lighting::State::Denied : lighting::State::Confirmed;
+            s.info.started=lighting::utc_now()-920000000;
+            s.info.attempted=s.info.started+150000000;
+            s.info.checks=1;
+            if (s.info.state==lighting::State::Confirmed) {
+                s.info.confirmed=s.info.attempted+20000000;
+                s.info.slot='B';
+                s.info.generation=8;
+                memcpy(s.info.radio,K1_BUNDLE_RADIO_VERSION,5);
+            } else {
+                s.info.next=lighting::utc_now()+150000000;
+                s.info.step=lighting::Step::Control;
+                if (state==L"svcdenied") s.info.error=5;
+            }
+        }
+        state=L"current";
+    }
     append_log(L"21:14:02  Bundled keyboard " + widen(K1_BUNDLE_KB_VERSION) + L", radio " + widen(K1_BUNDLE_RADIO_VERSION));
     if (state == L"update" || state == L"radio") {
         keyboard(0x0100, K1_TRANSPORT_BT);
@@ -33,7 +59,7 @@ void preview_state(const std::wstring &command_line) {
         keyboard((uint16_t)((v.major / 10) << 12 | (v.major % 10) << 8 | v.minor << 4 | v.patch), K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
-        app.probe.boot_slot = 'A';
+        app.probe.boot_slot = app.service.live ? 'B' : 'A';
         append_log(L"21:14:03  Keyboard detected, firmware " + widen(K1_BUNDLE_KB_VERSION));
         append_log(L"21:14:05  Radio firmware " + widen(K1_BUNDLE_RADIO_VERSION));
         if (state == L"complete") set_status(L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" installed and running", Tone::Success, 1000);
@@ -59,7 +85,7 @@ void preview_state(const std::wstring &command_line) {
         keyboard(0x0008,K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
-        app.probe.boot_slot = 'A';
+        app.probe.boot_slot = app.service.live ? 'B' : 'A';
         app.stage_note = L"Setup complete. Choose Radio via BT.";
         app.stage_tone = Tone::Info;
         append_log(L"21:15:40  Keyboard firmware " + widen(K1_SETUP_VERSION) + L" installed");
@@ -199,15 +225,18 @@ bool check_preview() {
     HDC dc = GetDC(app.window);
     HGDIOBJ old = SelectObject(dc, app.small);
     bool fits = true;
-    for (const Card &c : {keyboard_card(), radio_card()}) {
+    for (const Card &c : {keyboard_card(), radio_card(), service_ui::card()}) {
         RECT bounds = area(0, 0, kCardWidth-64, 0);
         DrawTextW(dc, c.hint.c_str(), -1, &bounds, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
-        if (bounds.bottom > S(44)) fits = false;
+        if (bounds.bottom > S(60)) fits = false;
     }
     SelectObject(dc, old);
     ReleaseDC(app.window, dc);
     if (!fits) return false;
 
+    if (!!IsWindowEnabled(app.svc_manage)!=(!busy() && service_ui::installed())) return false;
+    if (!!IsWindowEnabled(app.svc_primary)!=(!busy() && (service_ui::primary()!=lighting::Action::Probe ||
+        (app.service.live && app.service.info.state!=lighting::State::Checking)))) return false;
     bool dark_at_start = app.dark_mode_on;
     int position = app.permille, lines = GetWindowTextLengthW(app.log);
     Job job = app.job;

@@ -49,7 +49,7 @@ Battery RGB compensation uses the 60 mV trim and the last successfully displayed
 
 Battery request timing uses wrap-safe MCU ticks and runs only in an eligible wireless state. The first request after boot/wake is immediately due; subsequent requests retain the 200 ms startup and 3 s normal intervals. Battery polling never reads the RTC. Low-battery blink timing still uses it to account for time across sleep and midnight.
 
-## Windows updater
+## K1 Max Manager
 
 `updater/core` is portable C: STM32 DfuSe flashing (erase, address-pointer writes, full read-back, leave), the radio maintenance protocol ported from `scripts/KeychronRadioUpdate.cs`, and image/version checks. `updater/win` is the Win32 front end and USB access. `scripts/build_updater.py` embeds the current images and their identities as resources and links one static executable. The keyboard version is QMK `usb.device_version` (USB bcdDevice); the radio version is `REPORTED_VERSION` in `scripts/patch_radio.py`. See [the updater guide](windows-updater.md) and [AGENTS.md](../AGENTS.md) for the versioning workflow.
 
@@ -64,3 +64,8 @@ Change policy in `app/policy.h`, controls in `app/lighting.c`, visual hints in `
 `dependencies.lock.json` pins the source ABI and submodules. `requirements-build.txt` pins Python tools. The lock's `source_date_epoch` also determines QMK/VIA's EEPROM validity date; keep it stable across compatible builds so remaps survive. Change it deliberately for an incompatible EEPROM schema and document the migration. Exact `.bin` reproducibility requires the same toolchain; ELF/map paths may differ across machines.
 
 CI pins the public Arm GNU Toolchain 13.2.Rel1 archive and verifies Arm's published checksum before extraction. Local builds accept a compiler selected through `--toolchain`, `ARM_TOOLCHAIN`, or `PATH`, and GNU Make through `MAKE`. The build entry point clears inherited compiler flags/search paths and Make overrides before probing the compiler and invoking QMK. No local reference clone or fixed installation directory is required.
+
+
+## Independent lighting service
+
+[Lighting Service](lighting-service.md) runs its own native Bluetooth client as LocalService. Manager reads status through a local named pipe and serializes access with a cross-session device mutex. Service versioning and embedded resource assembly live in `updater/service/VERSION` and `scripts/build_updater.py`. The owner signing key keeps its original identifier so the application rename preserves previous wireless enrollment.

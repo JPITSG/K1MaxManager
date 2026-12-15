@@ -71,7 +71,7 @@ inline void round_rect(G::Graphics &g, RECT r, int radius, COLORREF fill, COLORR
 
 // One set of line icons for both palettes, independent of installed symbol fonts.
 // All coordinates are on a 24 x 24 grid.
-enum class Icon { Bluetooth, Keyboard, Radio, Sun, Moon, Help, Rescan, Upload, Arrow, Clock, Info, Check, Activity, Folder, Copy };
+enum class Icon { Bluetooth, Keyboard, Radio, Sun, Moon, Help, Rescan, Upload, Arrow, Clock, Info, Check, Activity, Folder, Copy, Bulb, Controls };
 
 inline void icon(G::Graphics &g, Icon symbol, int x, int y, int size, COLORREF color) {
     G::GraphicsState state = g.Save();
@@ -84,6 +84,15 @@ inline void icon(G::Graphics &g, Icon symbol, int x, int y, int size, COLORREF c
     auto line = [&](int a, int b, int c, int d) { g.DrawLine(&pen, a, b, c, d); };
     auto dot = [&](float cx, float cy, float r) { g.FillEllipse(&brush, cx-r, cy-r, 2*r, 2*r); };
     switch (symbol) {
+        case Icon::Bulb:
+            g.DrawArc(&pen, 5, 2, 14, 14, 125.f, 290.f);
+            line(8,15,9,17); line(16,15,15,17); line(9,18,15,18); line(10,21,14,21);
+            line(12,17,12,11); line(10,9,12,11); line(14,9,12,11);
+            break;
+        case Icon::Controls:
+            line(3,7,6,7); line(12,7,21,7); line(3,17,12,17); line(18,17,21,17);
+            g.DrawEllipse(&pen,6,4,6,6); g.DrawEllipse(&pen,12,14,6,6);
+            break;
         case Icon::Bluetooth:
             line(5, 6, 18, 17); line(18, 17, 12, 22); line(12, 22, 12, 2);
             line(12, 2, 18, 7); line(18, 7, 5, 18);

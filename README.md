@@ -6,7 +6,7 @@ This is a QMK/ChibiOS-based port. It uses the existing LKBT51 radio module and r
 
 Bluetooth power improvements include [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md), and [prompt return to STOP after background radio wakes](docs/background-wake.md). RGB features and the 24-hour timeout remain available. Custom radio 0.2.8 corrects [READY stalls after Caps feedback](docs/caps-lock-recovery.md), with matching keyboard fixes for stale acknowledgments and rejected reports. It keeps ordinary Bluetooth suspend; experimental deep retention remains withdrawn after [idle wake failures](docs/idle-recovery.md).
 
-The [Windows updater](docs/windows-updater.md) embeds **keyboard 0.0.8** and **radio 0.3.2**. On a keyboard enrolled in Phase 5, use the same PC and Windows account. Choose **Keyboard via BT** first, check the signed delivery with **Stage test**, then choose **Radio via BT**. See [Phase 6 instructions and recovery limits](docs/wireless-radio.md) before the first installation. Keep power on throughout the Bluetooth outage. [AGENTS.md](AGENTS.md) defines the bump-build-commit workflow.
+[K1 Max Manager](docs/windows-updater.md) embeds **keyboard 0.0.8**, **radio 0.3.2** and the optional [Lighting Service](docs/lighting-service.md). On a keyboard enrolled in Phase 5, use the same PC and Windows account. Choose **Keyboard via BT** first, check the signed delivery with **Stage test**, then choose **Radio via BT**. See [Phase 6 instructions and recovery limits](docs/wireless-radio.md) before the first installation. Keep power on throughout the Bluetooth outage. [AGENTS.md](AGENTS.md) defines the bump-build-commit workflow.
 
 The Windows app also has a [Bluetooth link test](docs/bluetooth-link.md). The user confirmed both runs and the independent USB bridge check on keyboard 0.0.1 and radio 0.2.8. The wired update paths remain available for setup and recovery.
 
@@ -33,7 +33,7 @@ python3 scripts/manage.py setup
 python3 scripts/patch_radio.py --download
 ./build.sh
 python3 scripts/manage.py test
-python3 scripts/build_updater.py   # optional: Windows updater, needs MinGW-w64
+python3 scripts/build_updater.py   # optional: K1 Max Manager, needs MinGW-w64
 ```
 
 If the compiler is outside `PATH`, select its installation directory explicitly:
@@ -49,7 +49,7 @@ An existing clone can optionally accelerate the **initial** setup: `python3 scri
 
 Outputs in `dist/`:
 
-- `K1MaxUpdater.exe`: Windows updater with both images embedded; see [the updater guide](docs/windows-updater.md).
+- `K1MaxManager.exe` bundles both firmware images and the independent Windows service. See [the Manager guide](docs/windows-updater.md).
 - `k1max_ansi_rgb.bin` includes the recovery loader, a settings gap, the primary application and the DFU suffix.
 - `keychron_spi_tmode_fw0.3.2_idle24h.bin`: separate radio firmware with the 24-hour timeout, opt-in ordinary Bluetooth suspend and corrected READY handling; see [reproduction](docs/radio-timeout.md) and [the Caps correction](docs/caps-lock-recovery.md).
 - `.elf` and `.map` describe the primary application. Loader symbols, setup artifacts and the separately linked wireless image stay in `build/boot/`.
@@ -67,4 +67,4 @@ On Windows: Fn+C cycles colors; Fn+Page Up/Down changes effect; Fn+F5/F6 changes
 
 Power policy lives in [policy.h](firmware/k1max_ansi_rgb/app/policy.h): connected wireless RGB idle is 60 seconds, disconnected is 20 seconds, transient Fn/Caps illumination has a 30-second idle limit, and battery-powered effects update at about 30 FPS. USB-powered effects retain the original 16 ms frame interval. Radio timing, matrix scan timing, maximum brightness, and LED current tuning retain their original settings except for the requested 24-hour connected-idle extension. No artificial keepalive key reports are sent.
 
-[Architecture](docs/architecture.md) explains where to make future changes. [Flashing and recovery](docs/flashing.md) covers installing a build; [the Windows updater](docs/windows-updater.md) is the simplest route. GPL-2.0-or-later; see [LICENSE](LICENSE) and [third-party provenance](docs/provenance.md).
+[Architecture](docs/architecture.md) explains where to make future changes. [Flashing and recovery](docs/flashing.md) covers installing a build; [K1 Max Manager](docs/windows-updater.md) is the simplest route. GPL-2.0-or-later; see [LICENSE](LICENSE) and [third-party provenance](docs/provenance.md).

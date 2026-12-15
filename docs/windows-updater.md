@@ -1,15 +1,18 @@
-# Windows updater
+# K1 Max Manager
 
-`dist/K1MaxUpdater.exe` is a single Windows x64 executable that flashes both chips over USB: the STM32 keyboard firmware through ST's ROM bootloader, and the LKBT51 radio through the keyboard's raw HID bridge. The current keyboard image and the reviewed radio image are embedded in it; it loads no external firmware files. It needs no installation or administrator rights and depends only on Windows 10/11 system DLLs.
+`dist/K1MaxManager.exe` is the Windows x64 application for K1 Max ANSI RGB. It embeds both firmware images and the optional [K1 Max Lighting Service](lighting-service.md). Opening Manager does not install or run the service. Firmware operations retain their existing permissions. Service management requests administrator approval.
 
-The updater starts in **Light** mode on first use. Select **Light** or **Dark** in the top right to change the window, Help and confirmation dialogs. The choice is saved for your Windows account in `HKCU\Software\K1MaxUpdater` (the `DarkMode` DWORD). Switching themes leaves the active transfer, log and **Keep settings** choice intact.
+Manager starts in **Light** mode on first use. Select **Light** or **Dark** in the top right to change the window, Help and confirmation dialogs. The choice is saved for your Windows account in `HKCU\Software\K1MaxManager` (the `DarkMode` DWORD). Switching themes leaves the active transfer, log and **Keep settings** choice intact.
 
-The keyboard and radio cards show installed and bundled versions side by side. Each card also shows the next step for the current connection.
+The keyboard, radio and lighting cards show installed and bundled versions side by side. Each card also shows the next step for the current connection.
 
 | Card | Installed version | Status |
 |---|---|---|
 | Keyboard | USB device version (QMK `usb.device_version`) | Current, Update available, DFU ready, Driver needed, USB offline |
 | Radio | Queried through the keyboard (command `0x60`), BT mode only | Current, Update available, Newer, Switch to BT, No reply, USB offline |
+| Lighting | Windows Service Control Manager, installed executable version and live status | Not installed, Running, Stopped, Checking, Unavailable |
+
+Choose **Install service** in the Lighting card to install and start it. Use **Manage** for status, delayed testing, restart, stop, reinstall and removal. A newer bundle offers **Update service**. [Phase 1](lighting-service.md#first-physical-check) checks Bluetooth access independently. It leaves RGB unchanged.
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
@@ -83,17 +86,17 @@ Discovery and the initial keyboard challenge share a 25-second asynchronous wait
 
 Update messages include elapsed milliseconds from the start of the worker job. Look for discovery, the device identity, the first keyboard reply, signing, battery readiness, header acknowledgements and the first acknowledged image blocks. If a delay recurs, copy the log before closing the updater.
 
-The activity panel shows progress. Each session also writes a log, including every raw HID report of a radio transfer, to `%LOCALAPPDATA%\K1MaxUpdater\logs`. Keep logs private if they contain device identifiers.
+The activity panel shows progress. Each session also writes a log, including every raw HID report of a radio transfer, to `%LOCALAPPDATA%\K1MaxManager\logs`. Keep logs private if they contain device identifiers.
 
 ## Build
 
 ```sh
 ./build.sh --toolchain /path/to/arm-gnu-toolchain   # keyboard image
 python3 scripts/patch_radio.py --download            # radio image
-python3 scripts/build_updater.py                     # dist/K1MaxUpdater.exe
+python3 scripts/build_updater.py                     # dist/K1MaxManager.exe
 ```
 
-The build uses the MinGW-w64 x86_64 cross compiler (`--toolchain`, `MINGW_TOOLCHAIN`, `/opt/mingw-w64-gcc-*` or `PATH`) and the project's Pillow for the app icon. The build refuses to embed a keyboard image older than its sources, a radio image other than the reviewed hash, or versions that do not fit their fields. The executable is statically linked and byte-reproducible. The build adds its SHA-256 to `dist/SHA256SUMS`.
+The build first compiles the service and embeds its version and SHA-256. It uses the MinGW-w64 x86_64 cross compiler (`--toolchain`, `MINGW_TOOLCHAIN`, `/opt/mingw-w64-gcc-*` or `PATH`) and the project's Pillow for the app icon. The build refuses to embed a keyboard image older than its sources, a radio image other than the reviewed hash, or versions that do not fit their fields. The executable is statically linked and byte-reproducible. The build adds its SHA-256 to `dist/SHA256SUMS`.
 
 For screenshots and device-free UI checks, build the separate preview executable. It uses simulated states, skips hardware access and neither reads nor saves your theme preference.
 
@@ -101,7 +104,7 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking` and `authorizing`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
+On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking`, `authorizing`, `service`, `svcstop`, `svcupdate`, `svcoffline` and `svcdenied`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 

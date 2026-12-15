@@ -1,5 +1,14 @@
 # Validation record
 
+[K1 Max Manager and Lighting Service 0.0.1](lighting-service.md), 2026-12-15 — **67 test groups passed**, including a sanitizer run of the service query against the compiled keyboard receiver. Confirmed both slots, rejection of stale replies and unsupported identities, bounded retries, no flash writes and no ongoing polling after success. No firmware changed.
+
+The local preview passed 168 checks across 42 states, two themes and two DPI settings. A separate Wine harness exercised the actual embedded resource, file operations, version reading, update rollback and removal against simulated Windows service management and directory ownership. Wine did not honor administrator ownership, and the production installer refused the test directory. A local pipe and worker test exercised status, immediate and delayed checks and stop with simulated Bluetooth and the server PID lookup that Wine lacks. Native service registration, UAC, actual Session 0 access and independent Bluetooth verification are **pending**. Only Manager was deployed. The remote SHA-256 matched and the service remained uninstalled.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Lighting Service | 0.0.1 | 233,472 | `0cc2ebd45465c14c444cb7464231cca5f8841c24b6dbdd0cba7c79b1c52f9d54` |
+| K1MaxManager.exe | Keyboard 0.0.8, radio 0.3.2, service 0.0.1 | 1,661,440 | `17f8f251de53a777e02d7819568e012d9ec1e7463f715a8cb8124ec22a15c02b` |
+
 Bluetooth update startup and Activity log, 2026-12-15 — **64 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The 0.3.1 radio reproduced idle manual latency 30 immediately after an encrypted update request in the instruction interpreter. The 0.3.2 build selected zero, refreshed the short interval across clock wrap and returned to 30. Tests covered a busy SPI bus, malformed packets, disabled negotiation, encryption, RGB isolation and both update paths losing initial requests and encountering stale power samples. The indexed radio test executed the 0.3.1 receiver against the 0.3.2 image.
 
 A device-free migration used the previous 0.0.7 B image and 0.0.5 fallback template with a disposable signing key. It went through A to 0.0.8 B with dropped requests. The combined transfer test used 4,797 Bluetooth writes, 6,229 acknowledged SPI blocks, one activation and final CRC zero with modeled flash. The C# reference self-test passed. Wine checked 37 states in both themes at 96 and 192 DPI. The isolated clipboard test read back all 1,100 extra Unicode lines despite display trimming and a three-character selection. The Windows throughput request, startup timings and idle response still need physical testing. No device was flashed.

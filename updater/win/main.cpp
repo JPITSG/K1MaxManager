@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// K1 Max Firmware Updater: one window, bundled keyboard and radio images.
+// K1 Max Manager: one window, bundled keyboard and radio images.
 // Device work runs on a worker thread; this file owns the UI and the state.
 #define NOMINMAX
 #include <windows.h>
@@ -15,6 +15,7 @@
 #include <vector>
 #include "bundle.h"
 #include "device.h"
+#include "service_control.h"
 #include "owner.h"
 #include "bluetooth.h"
 #include "k1core.h"
@@ -24,10 +25,10 @@ using namespace ui;
 
 namespace {
 
-enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS, WM_APP_RESTART };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG };
+enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS, WM_APP_RESTART, WM_SERVICE_REPORT, WM_PROBE_DEFERRED };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG, ID_SERVICE, ID_MANAGE, ID_SVC_FIRST=400, ID_SVC_LAST=409 };
 enum { TIMER_SCAN = 1, TIMER_COPY };
-enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE };
+enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE, JOB_SERVICE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
 
 std::wstring widen(const std::string &s) {
@@ -126,7 +127,7 @@ public:
         window_ = window;
         wchar_t base[MAX_PATH];
         if (SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, base) != S_OK) return;
-        std::wstring dir = std::wstring(base) + L"\\K1MaxUpdater";
+        std::wstring dir = std::wstring(base) + L"\\K1MaxManager";
         CreateDirectoryW(dir.c_str(), nullptr);
         dir += L"\\logs";
         CreateDirectoryW(dir.c_str(), nullptr);
@@ -135,6 +136,7 @@ public:
         path = dir + format(L"\\session-%04u%02u%02u-%02u%02u%02u.log", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
         file_ = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file_ == INVALID_HANDLE_VALUE) path.clear();
+        else path = L"%LOCALAPPDATA%" + path.substr(wcslen(base));
     }
     /* Any thread. Trace lines go to the file only. */
     void write(int level, const std::string &message) {
@@ -171,7 +173,11 @@ enum class Radio { Unknown, Reading, Known, Failed };
 
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
-    HWND copy_log = nullptr;
+    HWND copy_log = nullptr, svc_primary = nullptr, svc_manage = nullptr;
+    lighting::Snapshot service;
+    bool service_reading = false;
+    unsigned service_serial = 0;
+    ULONGLONG service_poll = 0;
     std::wstring activity;
     HWND light_mode = nullptr, dark_mode = nullptr;
     HWND ble = nullptr, rgb_off = nullptr, rgb_on = nullptr;
@@ -481,8 +487,8 @@ int text_width(HDC dc, HFONT font, const std::wstring &s) {
 
 /* ---- Layout (logical pixels at 96 DPI, scaled by S) -------------------------- */
 
-constexpr int kWidth = 940, kHeight = 802, kMargin = 28, kGap = 20, kToolbar = 66;
-constexpr int kCardTop = 142, kCardHeight = 350, kCardWidth = (kWidth - kMargin * 2 - kGap) / 2;
+constexpr int kWidth = 1222, kHeight = 822, kMargin = 26, kGap = 18, kToolbar = 66;
+constexpr int kCardTop = 142, kCardHeight = 370, kCardWidth = (kWidth - kMargin * 2 - kGap*2) / 3;
 constexpr int kBleTop = kCardTop + kCardHeight + 16;
 constexpr int kLogTop = kBleTop + 150, kLogBottom = kHeight - 20;
 constexpr int kThemeX = kWidth - kMargin - 168;
@@ -542,18 +548,20 @@ void paint_header(HDC dc) {
         g.DrawLine(&divider, split, S(center-10), split, S(center+10));
     }
     if (app.header_icon) DrawIconEx(dc, S(kMargin-2), S(14), app.header_icon, S(38), S(38), 0, nullptr, DI_NORMAL);
-    text(dc, app.subtitle, p.text, L"Firmware Updater", area(kMargin+46, 12, 400, 54), left_text);
+    text(dc, app.subtitle, p.text, L"K1 Max Manager", area(kMargin+46, 12, 400, 54), left_text);
     text(dc, app.title, p.text, name, {S(kMargin), S(kToolbar), split-S(4), S(kCardTop)}, left_text);
     text(dc, app.body, p.secondary, L"ANSI   ·   87 keys   ·   RGB", {split+S(20), S(kToolbar), status_x-S(32), S(kCardTop)}, left_text);
     text(dc, app.button, p.ink(tone), connection, area(kWidth-260, kToolbar, kWidth-kMargin, kCardTop), right_text);
 }
+
+#include "service_card.inc"
 
 void paint_card(HDC dc, int index, const Card &c) {
     const auto &p = colors();
     int x = card_x(index), y = kCardTop;
     auto box = [=](int l, int t, int r, int b) { return area(x+l, y+t, x+r, y+b); };
     const int end = kCardWidth - 20;
-    const COLORREF color = index ? p.violet : p.accent;
+    const COLORREF color = index==2 ? (app.dark_mode_on ? RGB(74,219,192) : RGB(0,127,116)) : index ? p.violet : p.accent;
     const COLORREF status = p.ink(c.tone);
     RECT badge = box(0, 26, end, 52);
     badge.left = badge.right - text_width(dc, app.label, c.pill) - S(36);
@@ -563,7 +571,7 @@ void paint_card(HDC dc, int index, const Card &c) {
         g.SetSmoothingMode(G::SmoothingModeAntiAlias);
         panel(g, box(0, 0, kCardWidth, kCardHeight));
         round_rect(g, box(20, 18, 62, 60), S(12), mix(p.card, color, .12f));
-        icon(g, index ? Icon::Radio : Icon::Keyboard, S(x+29), S(y+27), S(24), color);
+        icon(g, index==2 ? Icon::Bulb : index ? Icon::Radio : Icon::Keyboard, S(x+29), S(y+27), S(24), color);
         round_rect(g, badge, S(13), mix(p.card, status, app.dark_mode_on ? .14f : .105f));
         if (c.tone == Tone::Success)
             icon(g, Icon::Check, badge.left+S(9), S(y+32), S(14), status);
@@ -575,7 +583,7 @@ void paint_card(HDC dc, int index, const Card &c) {
         G::Pen rule(gdip(p.border));
         g.DrawLine(&rule, S(x+20), S(y+234), S(x+end), S(y+234));
         icon(g, Icon::Info, S(x+20), S(y+247), S(16), warning ? p.warning : p.muted);
-        if (index) icon(g, Icon::Clock, S(x+20), S(y+305), S(17), p.muted);
+        if (index==1) icon(g, Icon::Clock, S(x+20), S(y+325), S(17), p.muted);
     }
     text(dc, app.subtitle, p.text, c.title, box(74, 15, 230, 41), left_text);
     text(dc, app.small, p.muted, c.subtitle, box(74, 40, end, 62), left_text);
@@ -587,16 +595,16 @@ void paint_card(HDC dc, int index, const Card &c) {
         text(dc, app.small, p.muted, name, box(center-77, 84, center+77, 104), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         text(dc, app.big, ink, value, box(center-77, 102, center+77, 137), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     };
-    version(112, c.caption, c.installed, c.installed == L"—" ? p.muted : p.text);
-    version(kCardWidth-112, L"Bundled", c.bundled, color);
+    version(100, c.caption, c.installed, c.installed == L"—" ? p.muted : p.text);
+    version(kCardWidth-100, L"Bundled", c.bundled, color);
     int top = 155;
     for (int i = 0; i < 3; ++i) {
         text(dc, app.small, p.muted, c.keys[i], box(20, top, 105, top+23), left_text);
         text(dc, i == 2 ? app.mono : app.small, p.secondary, c.values[i], box(105, top, end, top+23), right_text);
         top += 23;
     }
-    text(dc, app.small, warning ? p.warning : p.secondary, c.hint, box(44, 246, end, 296), DT_WORDBREAK | DT_END_ELLIPSIS);
-    if (index) text(dc, app.small, p.muted, L"About 2 minutes", box(45, 294, 200, 333), left_text);
+    text(dc, app.small, warning ? p.warning : p.secondary, c.hint, box(44, 246, end, 307), DT_WORDBREAK | DT_END_ELLIPSIS);
+    if (index==1) text(dc, app.small, p.muted, L"About 2 minutes", box(45, 314, end-167, 353), left_text);
 }
 
 void paint_bluetooth(HDC dc) {
@@ -702,6 +710,7 @@ void paint(HDC target, const RECT &client, const RECT &dirty) {
         paint_header(dc);
         paint_card(dc, 0, keyboard_card());
         paint_card(dc, 1, radio_card());
+        paint_card(dc, 2, service_ui::card());
         paint_bluetooth(dc);
     }
     if (dirty.bottom >= S(kLogTop)) paint_activity(dc);
@@ -748,7 +757,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
     UINT id = di->CtlID;
     bool theme = id == ID_LIGHT || id == ID_DARK;
     bool selected = theme && ((id == ID_DARK) == app.dark_mode_on);
-    bool primary = id == ID_INSTALL || id == ID_RADIO_BT || id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
+    bool primary = id == ID_SERVICE || id == ID_INSTALL || id == ID_RADIO_BT || id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
     bool disabled = di->itemState & ODS_DISABLED, pressed = di->itemState & ODS_SELECTED;
     bool hot = !disabled && GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0;
     bool focus = (di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT);
@@ -782,7 +791,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
             if (hot) ink = p.accent;
         } else {
             Icon symbol = ((id == ID_INSTALL && installing()) || (id == ID_RADIO_BT && radio_installing())) ? Icon::Clock :
-                          id == ID_RADIO_BT ? Icon::Radio : Icon::Upload;
+                          id == ID_SERVICE ? Icon::Bulb : id == ID_RADIO_BT ? Icon::Radio : Icon::Upload;
             if (primary) {
                 COLORREF fill = disabled ? p.track : pressed ? p.down : hot ? p.hot : p.action;
                 round_rect(g, inner, S(10), fill);
@@ -792,7 +801,8 @@ void draw_button(const DRAWITEMSTRUCT *di) {
                 if (selected || hot) round_rect(g, inner, S(9), selected ? p.card : mix(p.track, p.card, .55f));
                 if (selected) ink = p.accent;
             } else {
-                symbol = id == ID_COPY_LOG ? (!wcscmp(label, L"Copied") ? Icon::Check : Icon::Copy) :
+                symbol = id == ID_MANAGE ? Icon::Controls : (id>=ID_SVC_FIRST && id<=ID_SVC_LAST) ? Icon::Arrow :
+                         id == ID_COPY_LOG ? (!wcscmp(label, L"Copied") ? Icon::Check : Icon::Copy) :
                          id == ID_STAGE ? Icon::Activity : id == ID_RESCAN ? Icon::Rescan : id == ID_BLE ? Icon::Activity :
                          id == ID_RGB_ON ? Icon::Sun : id == ID_RGB_OFF ? Icon::Moon : Icon::Help;
                 bool rgb = !disabled && (id == ID_RGB_ON || id == ID_RGB_OFF);
@@ -837,9 +847,12 @@ void layout_children() {
     int bottom = kCardTop + kCardHeight - 16;
     for (int i = 0; i < 2; ++i) {
         int end = card_x(i) + kCardWidth - 19;
-        place(i ? app.flash_radio : app.flash_kb, area(end-181, bottom-42, end, bottom));
+        place(i ? app.flash_radio : app.flash_kb, area(end-167, bottom-42, end, bottom));
     }
-    place(app.keep, area(kMargin+18, bottom-42, kMargin+192, bottom));
+    int svc_end=card_x(2)+kCardWidth-19;
+    place(app.svc_primary, area(svc_end-194, bottom-42, svc_end, bottom));
+    place(app.svc_manage, area(card_x(2)+19, bottom-42, svc_end-204, bottom));
+    place(app.keep, area(kMargin+18, bottom-42, kMargin+184, bottom));
     place(app.rescan, area(kThemeX-226, 15, kThemeX-123, 51));
     place(app.help, area(kThemeX-115, 15, kThemeX-35, 51));
     place(app.light_mode, area(kThemeX+3, 17, kThemeX+84, 49));
@@ -863,7 +876,16 @@ void refresh() {
     EnableWindow(app.flash_kb, keyboard_flash_ready());
     EnableWindow(app.flash_radio, radio_flash_ready());
     EnableWindow(app.keep, !busy() || app.job == JOB_PROBE);
-    EnableWindow(app.rescan, !flashing() && app.job != JOB_BLE);
+    EnableWindow(app.rescan, !flashing() && app.job != JOB_BLE && app.job != JOB_SERVICE);
+    auto action=service_ui::primary();
+    const wchar_t *caption=lighting::label(action);
+    wchar_t current[64]{};
+    GetWindowTextW(app.svc_primary,current,64);
+    if (wcscmp(current,caption)) SetWindowTextW(app.svc_primary,caption);
+    bool available=!busy() && (service_ui::installed() || app.service.status==lighting::Status::Absent);
+    EnableWindow(app.svc_primary,available && (action!=lighting::Action::Probe ||
+                 (app.service.live && app.service.info.state!=lighting::State::Checking)));
+    EnableWindow(app.svc_manage,!busy() && service_ui::installed());
     bool test = staging() && app.action == BluetoothAction::Stage;
     SetWindowTextW(app.stage_button, test ? L"Pause test" : app.resume_stage ? L"Resume test" : L"Stage test");
     EnableWindow(app.stage_button, test ? !app.pause_stage : app.bundle.ok && bluetooth_ready());
@@ -876,7 +898,7 @@ void refresh() {
                               installing() ? !app.pause_stage : app.bundle.ok && bluetooth_ready());
     for (HWND w : {app.ble, app.rgb_off, app.rgb_on}) EnableWindow(w, bluetooth_ready());
     InvalidateRect(app.window, nullptr, FALSE);
-    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button, app.install, app.radio_bt}) InvalidateRect(w, nullptr, FALSE);
+    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button, app.install, app.radio_bt, app.svc_primary, app.svc_manage}) InvalidateRect(w, nullptr, FALSE);
 }
 
 // Keep the full Activity transcript independently of the bounded edit
@@ -979,6 +1001,21 @@ void stage_progress(void *ctx, uint32_t done, uint32_t total) {
 
 DWORD WINAPI worker_main(void *param) {
     Worker *w = static_cast<Worker *>(param);
+    lighting::DeviceLock lease;
+    if (!lease.acquire(w->job==JOB_PROBE ? 0 : 15000)) {
+        const char *why="Keyboard access busy or unavailable. Wait for the service check and retry.";
+        logger.write(K1_LOG_INFO,why);
+        if (w->job==JOB_PROBE) PostMessageW(w->window,WM_PROBE_DEFERRED,0,0);
+        else if (w->job==JOB_BLE) {
+            auto result=new BluetoothResult{false,false,false,why};
+            if (!PostMessageW(w->window,WM_APP_BLE_DONE,0,(LPARAM)result)) delete result;
+        } else {
+            auto result=new DoneResult{w->job,false,why};
+            if (!PostMessageW(w->window,WM_APP_DONE,0,(LPARAM)result)) delete result;
+        }
+        delete w;
+        return 0;
+    }
     k1_hid_io hid_io = {w, worker_write, worker_read, worker_sleep, worker_now, worker_log, worker_radio_progress};
     if (w->job == JOB_BLE) {
         bool usb = w->action == BluetoothAction::Test && !w->path.empty();
@@ -1213,6 +1250,7 @@ void on_progress(int stage, uint32_t done, uint32_t total) {
 
 void theme_caption(HWND hwnd);
 #include "dialogs.inc"
+#include "service_ui.inc"
 
 void stage_action(BluetoothAction action = BluetoothAction::Stage) {
     if (app.preview) return;
@@ -1303,12 +1341,15 @@ void fit_window(HWND hwnd, UINT dpi, const RECT *suggested = nullptr) {
     SetWindowPos(hwnd, nullptr, left, top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-constexpr wchar_t preference_key[] = L"Software\\K1MaxUpdater";
+constexpr wchar_t preference_key[] = L"Software\\K1MaxManager";
 
 [[maybe_unused]] bool saved_dark_mode() {
     DWORD value = 0, size = sizeof(value);
-    return RegGetValueW(HKEY_CURRENT_USER, preference_key, L"DarkMode", RRF_RT_REG_DWORD,
-                        nullptr, &value, &size) == ERROR_SUCCESS && value == 1;
+    if (RegGetValueW(HKEY_CURRENT_USER, preference_key, L"DarkMode", RRF_RT_REG_DWORD,
+                     nullptr, &value, &size)==ERROR_SUCCESS) return value==1;
+    size=sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER, L"Software\\K1MaxUpdater", L"DarkMode", RRF_RT_REG_DWORD,
+                        nullptr, &value, &size)==ERROR_SUCCESS && value==1;
 }
 
 void theme_caption(HWND hwnd) {
@@ -1365,6 +1406,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.stage_button = make_button(hwnd, ID_STAGE, L"Stage test");
             app.install = make_button(hwnd, ID_INSTALL, L"Keyboard via BT");
             app.radio_bt = make_button(hwnd, ID_RADIO_BT, L"Radio via BT");
+            app.svc_manage = make_button(hwnd, ID_MANAGE, L"Manage");
+            app.svc_primary = make_button(hwnd, ID_SERVICE, L"Install service");
             app.copy_log = make_button(hwnd, ID_COPY_LOG, L"Copy log");
             app.log = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                                       0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_LOG, GetModuleHandleW(nullptr), nullptr);
@@ -1387,7 +1430,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_TIMER:
-            if (wp == TIMER_SCAN) scan();
+            if (wp == TIMER_SCAN) {
+                if (!app.preview && !app.stage_dialog && !busy() && !app.service_reading &&
+                    GetTickCount64()>=app.service_poll) service_ui::launch(lighting::Action::Inspect);
+                scan();
+            }
             if (wp == TIMER_COPY) {
                 KillTimer(hwnd, TIMER_COPY);
                 SetWindowTextW(app.copy_log,L"Copy log");
@@ -1398,6 +1445,14 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetTimer(hwnd, TIMER_SCAN, 1000, nullptr);
             PostMessageW(hwnd, WM_TIMER, TIMER_SCAN, 0);
             return TRUE;
+        case WM_PROBE_DEFERRED:
+            app.job=JOB_NONE;
+            app.last_probe=GetTickCount64();
+            refresh();
+            return 0;
+        case WM_SERVICE_REPORT:
+            service_ui::complete(reinterpret_cast<service_ui::Work *>(lp));
+            return 0;
         case WM_APP_LOG: {
             auto *line = reinterpret_cast<std::wstring *>(lp);
             append_log(*line);
@@ -1502,6 +1557,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wp)) {
+                case ID_SERVICE: service_ui::perform(service_ui::primary()); break;
+                case ID_MANAGE: service_ui::manage(); break;
                 case ID_COPY_LOG:
                     SetWindowTextW(app.copy_log, copy_activity() ? L"Copied" : L"Retry copy");
                     InvalidateRect(app.copy_log,nullptr,FALSE);
@@ -1563,6 +1620,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_CLOSE:
+            if (app.job==JOB_SERVICE) return 0;
             if (app.job == JOB_BLE && !app.preview) {
                 if (staging()) stage_action();
                 if ((installing() || radio_installing()) && app.pause_stage == 2) { dialogs::busy_notice(); return 0; }
@@ -1590,9 +1648,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show) {
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\K1MaxFirmwareUpdater");
+#ifndef K1_PREVIEW
+    DWORD exit_code=0;
+    if (command_line && lighting::admin_command(command_line,exit_code)) return (int)exit_code;
+#endif
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\K1MaxManager");
     if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
-        HWND other = FindWindowW(L"K1MaxFirmwareUpdater", nullptr);
+        HWND other = FindWindowW(L"K1MaxManager", nullptr);
         if (other) {
             ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
@@ -1623,9 +1685,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
     wc.hIcon = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
     wc.hIconSm = (HICON)LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = L"K1MaxFirmwareUpdater";
+    wc.lpszClassName = L"K1MaxManager";
     RegisterClassExW(&wc);
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"K1 Max Firmware Updater", WS_CLIPCHILDREN | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"K1 Max Manager", WS_CLIPCHILDREN | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 900, 760, nullptr, nullptr, instance, nullptr);
     if (!hwnd) return 1;
 #ifdef K1_PREVIEW
