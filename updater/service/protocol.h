@@ -7,7 +7,7 @@ namespace lighting {
 inline constexpr wchar_t name[] = L"K1MaxLighting";
 inline constexpr wchar_t display[] = L"K1 Max Lighting Service";
 inline constexpr wchar_t channel[] = L"\\\\.\\pipe\\K1MaxManager.Lighting.v1";
-enum class Command : uint32_t { Status = 1, Probe, Delayed, Details, Saved, Cleared, Schedule };
+enum class Command : uint32_t { Status = 1, Probe, Delayed, Details, Saved, Cleared, Schedule, Monitor };
 enum class Solar : uint32_t { Legacy, Pending, Ready, Empty, Invalid, Unsupported };
 enum class Edit : uint32_t { None, Save, Clear };
 enum class State : uint32_t { Waiting, Checking, Confirmed, Offline, Multiple, Identity, Denied,
@@ -38,7 +38,13 @@ struct Details {
 static_assert(sizeof(Details) == 32, "Lighting details ABI");
 
 enum class Target : uint32_t { None, Off, On };
-enum class Delivery : uint32_t { Idle, Pending, Confirmed, Declined, Unconfirmed };
+enum class Delivery : uint32_t { Idle, Pending, Confirmed, Declined, Unconfirmed, Manual };
+enum class Watch : uint32_t { Waiting, Unavailable, Online, Offline };
+struct Monitoring {
+    Watch watch=Watch::Waiting;
+    uint32_t reconnects=0;
+};
+static_assert(sizeof(Monitoring)==8,"Connection status ABI");
 struct Plan {
     uint64_t next=0; // next actual change, UTC FILETIME, zero for a constant target
     Target target=Target::None;
@@ -56,7 +62,7 @@ struct Schedule {
 static_assert(sizeof(Schedule)==40,"Lighting schedule ABI");
 
 inline bool valid_schedule(const Report &r,const Schedule &s) {
-    if (s.plan.target>Target::On || s.last>Target::On || s.delivery>Delivery::Unconfirmed ||
+    if (s.plan.target>Target::On || s.last>Target::On || s.delivery>Delivery::Manual ||
         bool(s.confirmed)!=(s.last!=Target::None)) return false;
     if (r.solar!=Solar::Ready) return s.plan.target==Target::None && !s.plan.next && s.delivery==Delivery::Idle;
     return s.plan.target!=Target::None && s.delivery!=Delivery::Idle &&

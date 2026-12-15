@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "quantum.h"
 #include "lighting.h"
+#include "solar.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -151,6 +152,10 @@ static void remote_test(void) {
     assert(hsv.h==81 && hsv.s==172 && hsv.v==17);
     assert(rgb_matrix_get_mode()==RGB_MATRIX_SOLID_COLOR);
     now+=62000; start_frame(); finish_frame(); expect_all(0);
+    assert(solar_rgb(true,false)==SOLAR_HELD && rgb_matrix_timeouted());
+    assert(solar_rgb(true,true)==SOLAR_HELD && rgb_matrix_timeouted());
+    assert(solar_rgb(false,false)==SOLAR_MANUAL && rgb_matrix_is_enabled());
+    assert(writes==saved);
     assert(k1_remote_rgb(true)); // already enabled but timed out
     start_frame(); finish_frame(); expect_dim();
     rgb_matrix_sethsv_noeeprom(81,172,0);

@@ -112,7 +112,7 @@ Card card() {
         c.hint=L"Reading service information from Windows…";
     }
     if (installed() && primary()==Action::Update)
-        c.hint=L"Update to enable automatic RGB using the solar settings saved on your keyboard.";
+        c.hint=L"Update the service for automatic reconnect checks and manual RGB overrides.";
     return c;
 }
 } // namespace service_ui

@@ -26,12 +26,13 @@ void preview_state(const std::wstring &command_line) {
     logger.path = L"%LOCALAPPDATA%\\K1MaxManager\\logs\\session.log";
     app.service.status=lighting::Status::Absent;
     if (state==L"service" || state==L"svcstop" || state==L"svcupdate" || state==L"svcoffline" || state==L"svcdenied" ||
-        state==L"svcsync" || state==L"svcretry" || state==L"svcdeclined" || state==L"svcempty" || state==L"svcinvalid" || state==L"svccached" || state==L"svclegacy") {
+        state==L"svcmanual" || state==L"svcnowatch" || state==L"svcsync" || state==L"svcretry" ||
+        state==L"svcdeclined" || state==L"svcempty" || state==L"svcinvalid" || state==L"svccached" || state==L"svclegacy") {
         auto &s=app.service;
         s.status=state==L"svcstop" ? lighting::Status::Stopped : lighting::Status::Running;
         s.live=state!=L"svcstop";
         s.auto_start=true;
-        s.version=state==L"svcupdate" ? L"0.0.2" : widen(K1_SERVICE_VERSION);
+        s.version=state==L"svcupdate" ? L"0.0.3" : widen(K1_SERVICE_VERSION);
         if (s.live) {
             s.info.state=state==L"svcoffline" ? lighting::State::Offline :
                          state==L"svcdenied" ? lighting::State::Denied : lighting::State::Confirmed;
@@ -44,7 +45,13 @@ void preview_state(const std::wstring &command_line) {
                 s.info.generation=generation;
                 memcpy(s.info.radio,K1_BUNDLE_RADIO_VERSION,5);
                 s.detailed=true;
-                s.scheduling=state!=L"svcupdate";
+                s.scheduling=true;
+                s.monitored=state!=L"svcupdate";
+                if (s.monitored) {
+                    s.monitoring.watch=state==L"svcnowatch" ? lighting::Watch::Unavailable :
+                                       state==L"svccached" ? lighting::Watch::Offline : lighting::Watch::Online;
+                    s.monitoring.reconnects=1;
+                }
                 if (state==L"svclegacy") {
                     s.info.generation=8;
                     s.info.solar=lighting::Solar::Unsupported;
@@ -54,13 +61,15 @@ void preview_state(const std::wstring &command_line) {
                     s.cache.pulled=s.info.confirmed;
                     s.info.solar=state==L"svcinvalid" ? lighting::Solar::Invalid :
                                  state==L"svcsync" || state==L"svccached" || state==L"svcupdate" ||
-                                 state==L"svcretry" || state==L"svcdeclined" ? lighting::Solar::Ready : lighting::Solar::Empty;
+                                 state==L"svcmanual" || state==L"svcnowatch" || state==L"svcretry" ||
+                                 state==L"svcdeclined" ? lighting::Solar::Ready : lighting::Solar::Empty;
                     if (s.info.solar==lighting::Solar::Ready) {
                         k1_solar_parse("12.34","-56.78","3600",&s.cache.value);
                         s.cache.edit=lighting::Edit::Save;
                         s.cache.edited=s.info.attempted-20000000;
                     }
                     if (s.scheduling) service_ui::simulate_schedule(s);
+                    if (state==L"svcmanual") s.automatic.delivery=lighting::Delivery::Manual;
                     if (state==L"svcretry" || state==L"svcdeclined") {
                         s.automatic.confirmed=0;
                         s.automatic.last=lighting::Target::None;

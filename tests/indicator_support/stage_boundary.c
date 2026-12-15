@@ -30,3 +30,6 @@ __attribute__((weak)) void k1_radio_update_ended(void) {}
 #include "solar.h"
 bool solar_load(solar_record *out) { *out=(solar_record){{0}};return true; }
 bool solar_store(const solar_record *value) { (void)value;assert(false);return false; }
+__attribute__((weak)) uint8_t solar_rgb(bool on,bool fresh) {
+    (void)on;(void)fresh;assert(false);return SOLAR_REFUSED;
+}

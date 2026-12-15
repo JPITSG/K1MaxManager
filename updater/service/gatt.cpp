@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Native device interfaces let LocalService test a paired keyboard without
 // a desktop, UI consent flow, manager process, or user profile.
-#include "shared.h"
+#include "connection.h"
 #include "automation.h"
 #include <setupapi.h>
 #include <bluetoothleapis.h>
@@ -16,6 +16,7 @@ extern "C" WINSETUPAPI BOOL WINAPI SetupDiGetDeviceInterfacePropertyW(HDEVINFO, 
     const DEVPROPKEY *, DEVPROPTYPE *, PBYTE, DWORD, PDWORD, DWORD);
 
 namespace lighting {
+bool service_suspended();
 namespace {
 constexpr GUID service_class = {0x6e3bb679,0x4372,0x40c8,{0x9e,0xaa,0x45,0x09,0xdf,0x26,0x0c,0xd8}};
 constexpr GUID vendor = {0x00010203,0x0405,0x0607,{8,9,10,11,12,13,0x19,0x12}};
@@ -91,7 +92,7 @@ struct Link {
     ULONGLONG deadline=GetTickCount64()+20000;
 
     bool ready() {
-        if (WaitForSingleObject(stop,0)!=WAIT_TIMEOUT || GetTickCount64()>=deadline) {
+        if (service_suspended() || WaitForSingleObject(stop,0)!=WAIT_TIMEOUT || GetTickCount64()>=deadline) {
             result.error=ERROR_TIMEOUT;
             return false;
         }
@@ -177,7 +178,7 @@ struct Link {
 };
 } // namespace
 
-State bluetooth_check(Report &report,solar_record &value,Schedule &schedule,HANDLE stop) {
+State bluetooth_check(Report &report,solar_record &value,Schedule &schedule,HANDLE stop,ConnectionWatch &watcher) {
     DeviceLock lease;
     if (!lease.acquire(0)) return State::Busy;
     report.step=Step::Enumerate;
@@ -208,7 +209,10 @@ State bluetooth_check(Report &report,solar_record &value,Schedule &schedule,HAND
     Link io{*unique,stop,report};
     State state=sync_keyboard(io,report,value,nonce[0]);
     if (report.error==ERROR_ACCESS_DENIED || report.error==(DWORD)E_ACCESSDENIED) return State::Denied;
-    if (state==State::Confirmed) apply_schedule(io,report,value,schedule,nonce[1],utc_now);
+    if (state==State::Confirmed) {
+        watcher.attach(unique->container);
+        apply_schedule(io,report,value,schedule,report.generation>=10 ? nonce[0] : nonce[1],utc_now);
+    }
     return state;
 }
 } // namespace lighting

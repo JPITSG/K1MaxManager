@@ -11,6 +11,12 @@
 static uint8_t flash[4096],saved[32][4096],settings[2048],reply[8];
 static bool locked=true,fail,trace,drop_ack,deny,stale,corrupt_read;
 static unsigned writes,steps,erases;
+static unsigned rgb_calls;
+uint8_t solar_rgb(bool on,bool fresh) {
+    assert(on && fresh);
+    ++rgb_calls;
+    return SOLAR_APPLIED;
+}
 static uint32_t now=UINT32_MAX-200,nonce=0x12345678;
 static const unsigned start=offsetof(eeprom_core_t,keyboard);
 
@@ -110,6 +116,28 @@ int main(void) {
     corrupt_read=true;assert(run(&job) && writes==committed);corrupt_read=false;
 
     uint8_t p[20]={STAGE_PACKET,1,0,0,1,2,3,4,'K','1','S','1'},r[8];
+    stage_set_index(p,SOLAR_READ);
+    assert(solar_receive(p,r,now,true));
+    stage_set_index(p,SOLAR_AUTO);
+    p[12]=1;p[13]=SOLAR_INTERVAL;
+    assert(solar_receive(p,r,now,true) && r[1]==SOLAR_CONFLICT); // incomplete snapshot
+    p[12]=2;assert(!solar_receive(p,r,now,true));
+    p[12]=1;p[13]=0;assert(!solar_receive(p,r,now,true));
+    p[12]=0;
+    for (unsigned i=0;i<4;i++) {
+        stage_set_index(p,SOLAR_READ+i);
+        assert(solar_receive(p,r,now,true) && r[1]==SOLAR_WORD+i);
+    }
+    stage_set_index(p,SOLAR_AUTO);
+    p[12]=1;p[13]=SOLAR_INTERVAL;
+    assert(solar_receive(p,r,now,false) && r[1]==SOLAR_REFUSED);
+    assert(solar_receive(p,r,now+15000,true) && r[1]==SOLAR_CONFLICT);
+    assert(rgb_calls==0 && writes==committed);
+    assert(solar_receive(p,r,now,true) && r[1]==SOLAR_APPLIED && rgb_calls==1);
+    solar_disconnect();
+    assert(solar_receive(p,r,now,true) && r[1]==SOLAR_CONFLICT && rgb_calls==1);
+    assert(writes==committed);
+    memset(p+12,0,8);
     stage_set_index(p,SOLAR_READ);
     assert(solar_receive(p,r,now,true));
     stage_set_index(p,SOLAR_SAVE);

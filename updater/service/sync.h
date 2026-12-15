@@ -10,8 +10,26 @@ struct Session {
     Report report{};
     Details details{};
     Schedule automatic{};
+    Monitoring monitoring{};
     uint64_t revision=0;
     unsigned failures=0;
+
+    bool connection(Watch next) {
+        auto prior=monitoring.watch;
+        monitoring.watch=next;
+        if (next==Watch::Offline && prior==Watch::Online && report.state==State::Confirmed)
+            report.state=State::Offline;
+        if (next!=Watch::Online || prior!=Watch::Offline) return false;
+        if (monitoring.reconnects!=UINT32_MAX) ++monitoring.reconnects;
+        failures=0;
+        return true;
+    }
+
+    void requested(uint64_t due) {
+        // A delayed check must not postpone a retry, an edit or a switch.
+        report.next=earlier(earlier(report.next,automatic.plan.next),due);
+        report.state=State::Waiting;
+    }
 
     void edited(Edit action,uint64_t now) {
         ++revision;

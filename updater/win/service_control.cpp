@@ -59,7 +59,7 @@ std::wstring file_version(const wchar_t *file) {
            L"."+std::to_wstring(HIWORD(v->dwFileVersionLS));
 }
 
-bool report_from(DWORD pid,Command command,Report &reply,Details &details,Schedule &automatic) {
+bool report_from(DWORD pid,Command command,Report &reply,Details &details,Schedule &automatic,Monitoring &monitor) {
     if (!pid) return false;
     Handle pipe;
     for (unsigned i=0;i<3 && !pipe;++i) {
@@ -75,14 +75,16 @@ bool report_from(DWORD pid,Command command,Report &reply,Details &details,Schedu
     if (!pipe || !GetNamedPipeServerProcessId(pipe.value,&server) || server!=pid ||
         !SetNamedPipeHandleState(pipe.value,&mode,nullptr,nullptr)) return false;
     if (!exchange_bytes(pipe.value,command,true) || !exchange_bytes(pipe.value,reply,false)) return false;
-    bool extended=command==Command::Details || command==Command::Schedule;
+    bool timing=command==Command::Schedule || command==Command::Monitor;
+    bool extended=command==Command::Details || timing;
     if (extended && !exchange_bytes(pipe.value,details,false)) return false;
-    if (command==Command::Schedule && !exchange_bytes(pipe.value,automatic,false)) return false;
+    if (timing && !exchange_bytes(pipe.value,automatic,false)) return false;
+    if (command==Command::Monitor && !exchange_bytes(pipe.value,monitor,false)) return false;
     BYTE ack=1;
     exchange_bytes(pipe.value,ack,true);
     return reply.format==1 && reply.state<=State::Retrying && reply.step<=Step::Reply &&
            reply.solar<=Solar::Unsupported && (!extended || valid_details(reply,details)) &&
-           (command!=Command::Schedule || valid_schedule(reply,automatic)) &&
+           (!timing || valid_schedule(reply,automatic)) && monitor.watch<=Watch::Offline &&
            (!reply.confirmed || (reply.generation>0 && reply.generation<=9999 &&
              (reply.slot=='A' || reply.slot=='B') && reply.radio[1]=='.' && reply.radio[3]=='.' &&
              reply.radio[0]=='0' && reply.radio[2]=='3' && reply.radio[4]>='0' && reply.radio[4]<='9'));
@@ -282,9 +284,11 @@ Snapshot inspect(Command command) {
     if (s.status==Status::Running) {
         // Keep older services usable until the user chooses Update service.
         if (command>=Command::Details && (s.version.empty() || s.version==L"0.0.1")) command=Command::Status;
-        if (command==Command::Details && s.version!=L"0.0.2") command=Command::Schedule;
-        s.live=report_from(current.dwProcessId,command,s.info,s.cache,s.automatic);
-        s.scheduling=s.live && command==Command::Schedule;
+        if (command==Command::Details && s.version!=L"0.0.2")
+            command=s.version==L"0.0.3" ? Command::Schedule : Command::Monitor;
+        s.live=report_from(current.dwProcessId,command,s.info,s.cache,s.automatic,s.monitoring);
+        s.monitored=s.live && command==Command::Monitor;
+        s.scheduling=s.monitored || (s.live && command==Command::Schedule);
         s.detailed=s.scheduling || (s.live && command==Command::Details);
         if (!s.detailed) s.forget_details();
     }

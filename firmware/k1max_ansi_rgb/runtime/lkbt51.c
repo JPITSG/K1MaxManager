@@ -964,7 +964,7 @@ static void bluetooth_request(const uint8_t *data, uint8_t len) {
             if (index == STAGE_START) { solar_disconnect(); ota_disconnect(); }
             if (!stage_receive(data+3, result+1)) return;
         }
-        lpm_timer_reset();
+        if (index!=SOLAR_AUTO) lpm_timer_reset();
     } else {
         if (len != 11 || memcmp(data + 3, "K1P", 3) || data[6] > 1) return;
         memcpy(result + 1, data + 3, 8);

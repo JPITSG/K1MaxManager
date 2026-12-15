@@ -79,6 +79,8 @@ template<class Link> struct Reader {
     }
 };
 
+inline uint32_t solar_nonce(uint32_t nonce) { return nonce^0x80000000u; }
+
 template<class Link> State sync_keyboard(Link &link,Report &out,solar_record &value,uint32_t nonce) {
     State result=probe(link,out,nonce);
     if (result!=State::Confirmed) return result;
@@ -91,7 +93,7 @@ template<class Link> State sync_keyboard(Link &link,Report &out,solar_record &va
     k1_ble_io io{&reader,reader.read,reader.send,reader.wait,nullptr,nullptr};
     // The mailbox just returned the OTA nonce (possibly adjusted by one bit).
     // Use a different challenge for the four parts of this snapshot.
-    switch (k1_solar_fetch(&io,nonce^0x80000000u,&value)) {
+    switch (k1_solar_fetch(&io,solar_nonce(nonce),&value)) {
         case K1_SOLAR_OK:  out.solar=Solar::Ready; break;
         case SOLAR_EMPTY:  out.solar=Solar::Empty; break;
         case SOLAR_INVALID: out.solar=Solar::Invalid; break;

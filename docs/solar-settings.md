@@ -1,10 +1,10 @@
 # Solar lighting · Keyboard settings
 
-**Solar settings** in the top toolbar reads and writes one shared record on the K1 Max ANSI RGB keyboard. Keyboard 0.0.9 adds storage and the Bluetooth protocol. Radio 0.3.2 is unchanged. [Lighting Service 0.0.3](lighting-service.md#automatic-rgb) independently reads the record into memory and applies the current RGB schedule. Manager previews local switch times before saving.
+**Solar settings** in the top toolbar reads and writes one shared record on the K1 Max ANSI RGB keyboard. Keyboard 0.0.9 adds storage and the Bluetooth protocol. Radio 0.3.2 is unchanged. [Lighting Service 0.0.4](lighting-service.md#automatic-rgb) independently reads the record into memory and applies the current RGB schedule. Manager previews local switch times before saving.
 
 ## Test on the keyboard
 
-1. Use the existing enrollment and choose **Keyboard via BT**. Wait for 0.0.9 and the running image verification. Skip this step if the keyboard already runs 0.0.9.
+1. Use the existing enrollment and choose **Keyboard via BT**. Wait for 0.1.0 and the running image verification. Skip this step if the keyboard already runs 0.1.0.
 2. Select this PC's BT slot. Open **Solar settings** and wait for the keyboard to respond. A new keyboard record starts empty. If you already have values saved, **Read** reloads them and discards unsaved edits.
 3. Enter approximate latitude, longitude and a signed whole number of seconds. Use up to two decimal places for coordinates, with a decimal point or comma. North and east are positive. South and west are negative.
 4. Choose **Save to keyboard**. Wait for **Saved and verified on the keyboard.** Close Manager, power-cycle the keyboard normally and reconnect. Reopen Manager and **Solar settings**. Check all three values locally. No need to share coordinates.
@@ -35,5 +35,11 @@ The receiver checks bounds and checksum before writing. It invalidates the forma
 The radio forwards 20-byte `D3` writes to the STM32 and exposes eight-byte `D4` replies. Settings indices `FD40–FD45` are independent of update operations. Requests include a four-byte transaction ID, the `K1S1` marker and an eight-byte body. Reads use a zero body. Replies echo the ID and include a part-specific status and two data bytes. A four-part read checks one snapshot. Empty or damaged records have explicit statuses. The final normal read leaves the format and checksum in the mailbox.
 
 Manager reads again before saving and compares with the original editor snapshot. A save carries the validated record, and clear uses a distinct command with the literal `CLEAR-K1`. Both require a matching recent read on the same connection. The receiver rejects changes to a stale snapshot and invalidates the transaction on disconnection. Duplicate requests with unchanged data avoid extra flash writes. A failed verification requires a fresh read before another change.
+
+### Interval check
+
+Keyboard 0.1.0 adds `FD46` on the existing encrypted channel. The service uses the same transaction ID as the four-part read. All four parts must have been requested on the current connection within 15 seconds, with a valid record that still matches the snapshot. The eight-byte body contains the desired base state (0 or 1), marker `D7` and the next switch in six little-endian bytes of UTC seconds since the Windows FILETIME epoch. Zero means no upcoming switch. The keyboard compares the interval for equality and needs no wall clock.
+
+A fresh interval can apply a different base state under the existing power and update guards. A matching state leaves the brightness, effect and idle timer alone. A differing state in an interval already handled is a manual choice. Replies distinguish applied, already matched and manual, echoing the target, marker and transaction ID. Retries after a lost reply cannot re-enable a timed-out effect. This operation never writes the stored record.
 
 [Tests and limitations](validation.md) cover the portable sender, receiver, wear leveling and simulated radio link.

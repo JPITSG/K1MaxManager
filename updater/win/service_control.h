@@ -16,10 +16,13 @@ struct Snapshot {
     Details cache{};
     bool scheduling = false;
     Schedule automatic{};
+    Monitoring monitoring{};
+    bool monitored=false;
     void forget_details() {
         SecureZeroMemory(&cache,sizeof(cache));
         SecureZeroMemory(&automatic,sizeof(automatic));
-        scheduling=detailed=false;
+        monitoring={};
+        monitored=scheduling=detailed=false;
     }
 };
 inline constexpr wchar_t directory[] = L"C:\\Program Files\\K1MaxManager";

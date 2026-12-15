@@ -1,5 +1,20 @@
 # Validation record
 
+[Lighting reliability · Phase 5](lighting-service.md#upgrade-and-check-reliability), 2026-12-15 — **70 test groups passed** with `SANITIZE=1` and Unicorn. The previous service skipped an already confirmed target after a simulated keyboard restart. Tests now exercise the compiled keyboard receiver and service through a cold start, a lost acknowledgement, a reconnect, a manual choice and the next switch. Renderer tests checked that an expired RGB timeout stays expired. The storage test rejected partial, expired and disconnected interval requests and detected no additional flash writes.
+
+A separate integration run connected the service logic, emulated TC32 radio handlers and compiled STM32 SPI, lighting and QMK storage code. It passed with deliberate losses across 62 writes, including a lost interval reply. A simulated signed upgrade with dropped requests went from 0.0.9 B through 0.0.5 A to 0.1.0 B in 5,899 writes. Radio 0.3.2 is unchanged.
+
+Wine passed 204 dashboard checks across both themes and two display scales. Separate worker and pipe tests with simulated Windows notifications, clock, Bluetooth and server PID lookup covered duplicate reconnects, suspend, two resume signals and a scheduled switch during an exclusive Manager operation. The installer harness checked update and rollback with simulated service management and directory ownership. **Windows driver notifications, physical reconnects, sleep and battery draw require real-device testing.** No hardware was flashed during these tests.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB template | 0.1.0 | 113,528 | `637938944f1f2f37bcf6d42a4866a807e022fa7c8e94aa5865fdd17fa76cd036` |
+| Keyboard wireless application | 0.1.0 | 80,744 | `37e06489a6f136443af784c4e5d1d5953e5afe9d7ee621ff4782872adce5846e` |
+| Lighting Service | 0.0.4 | 250,368 | `c9c7b7bf2d5c1d0ef084d1b87a971427191570c8921798b98800487cf22efcd0` |
+| K1MaxManager.exe | Keyboard 0.1.0, radio 0.3.2, service 0.0.4 | 1,741,824 | `c30d7728f4c663069166008cc79cf6fcba8aeb9148b5e69c994d46889b516935` |
+
+Phase 4 hardware result, 2026-12-15 — The user reported that automatic RGB worked. Individual timing and power measurements were not reported.
+
 [Lighting Service 0.0.3 · Phase 4](lighting-service.md#automatic-rgb), 2026-12-15 — **70 test groups passed** with `SANITIZE=1` and Unicorn. Coverage includes both hemispheres, the date line, leap day, polar conditions, offsets down to −32768 and up to +32767 seconds, collapsed intervals, exact transition boundaries, missed replies, a mismatched acknowledgement, a keyboard refusal, busy checks, clock changes, invalid settings and clearing. A busy device no longer increases the backoff for a subsequent Bluetooth failure.
 
 An independent local comparison with PyEphem 4.2.1 used the same −50 arcminute solar center threshold with refraction disabled. Across 1,200 sampled events between 64° south and 64° north from 2020 through 2039, the mean absolute difference was 1.3 seconds and the largest was 5 seconds. This compares calculations only. Another 3,000 samples checked the target immediately before and at the calculated transition, including extreme offsets and high latitudes.

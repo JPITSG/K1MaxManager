@@ -69,6 +69,7 @@ static void check_sun() {
 }
 
 struct Link {
+    bool send(const uint8_t *) { assert(false); return false; }
     int writes=0;
     uint8_t reply[8]{};
     char status='A';
@@ -142,8 +143,34 @@ static void check_delivery() {
     record.bytes[7]^=1;
     assert(sun::calculate(record,june).target==Target::None);
 }
+static void check_wakes() {
+    Session s;
+    s.report.state=State::Confirmed;
+    assert(!s.connection(Watch::Online)); // initial enumeration
+    assert(!s.connection(Watch::Online));
+    assert(!s.connection(Watch::Offline) && s.report.state==State::Offline);
+    assert(!s.connection(Watch::Offline));
+    assert(s.connection(Watch::Online) && s.monitoring.reconnects==1);
+    assert(!s.connection(Watch::Online) && s.monitoring.reconnects==1);
+    s.requested(june+15*sec);
+    s.requested(june+2*sec);
+    s.requested(june+5*sec);
+    assert(s.report.next==june+2*sec);
+    s.details.value=settings(0,0);
+    s.report.solar=Solar::Ready;
+    s.automatic.plan=sun::calculate(s.details.value,june);
+    s.automatic.delivery=Delivery::Confirmed;
+    // Resume after three transitions. Reconcile only the new daytime state.
+    uint64_t resumed=june+day+12*3600*sec;
+    s.recheck_clock(resumed);
+    assert(s.automatic.plan.target==Target::Off && s.automatic.delivery==Delivery::Pending);
+    assert(s.report.next==resumed && s.automatic.plan.next>resumed);
+    s.requested(resumed+15*sec);
+    assert(s.report.next==resumed);
+}
 int main() {
     check_sun();
     check_delivery();
+    check_wakes();
     puts("Solar clock: seasons, poles, signed offsets, exact edges, automatic RGB, retry and idle policy PASS");
 }

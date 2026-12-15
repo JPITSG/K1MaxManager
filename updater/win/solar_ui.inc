@@ -171,7 +171,7 @@ void init(HWND hwnd,Editor &e) {
     label(off_time,69,270,209,26,app.mid,L"");
     label(on_time,349,270,209,26,app.mid,L"");
     label(537,26,328,546,47,app.body,L"Positive offsets turn RGB on later after sunset and off earlier before sunrise. Negative offsets do the reverse.");
-    label(538,26,381,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. Service 0.0.3 applies the schedule after saving. Clear to stop automatic switching.");
+    label(538,26,381,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. The service applies the schedule after saving. Clear to stop automatic switching.");
     label(message,55,432,516,46,app.body,L"");
     auto button=[&](int id,const wchar_t *text,int x,int w) {
         HWND b=make_button(hwnd,id,text);

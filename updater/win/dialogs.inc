@@ -137,7 +137,7 @@ void help() {
          L"Use your setup PC and Windows account. Choose Keyboard via BT, then Radio via BT. "
          L"Keep power on during the Bluetooth outage. Stage test checks delivery only."},
         {Icon::Bulb, p.success, L"Lighting service",
-         L"Solar settings previews local times and saves to the keyboard. Service 0.0.3 switches RGB automatically. Open Manage to check the next switch or stop the service."},
+         L"Solar settings previews local times and saves to the keyboard. Manual RGB changes last until the next switch. Use Manage to check the schedule or stop the service."},
         {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxManager\\logs"},
     }});
 }

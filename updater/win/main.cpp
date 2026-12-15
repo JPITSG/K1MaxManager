@@ -1037,7 +1037,9 @@ void notify_service(const k1_solar_job &job,bool verified) {
 DWORD WINAPI worker_main(void *param) {
     Worker *w = static_cast<Worker *>(param);
     lighting::DeviceLock lease;
-    if (!lease.acquire(w->job==JOB_PROBE ? 0 : 15000)) {
+    // Let an existing service check finish within its 20-second budget.
+    // Hold the mutex through the entire update, including reboots and verification.
+    if (!lease.acquire(w->job==JOB_PROBE ? 0 : 25000)) {
         const char *why="Keyboard access busy or unavailable. Wait for the service check and retry.";
         logger.write(K1_LOG_INFO,why);
         if (w->job==JOB_PROBE) PostMessageW(w->window,WM_PROBE_DEFERRED,0,0);
@@ -1085,7 +1087,14 @@ DWORD WINAPI worker_main(void *param) {
         logger.write(K1_LOG_INFO, label + result->message);
         lease.release();
         if (w->action==BluetoothAction::Solar) notify_service(w->solar,result->ble_ok);
-        else if (w->action==BluetoothAction::Install && result->ble_ok) lighting::inspect(lighting::Command::Probe);
+        else if (result->ble_ok && (w->action==BluetoothAction::Install || w->action==BluetoothAction::Radio))
+            lighting::inspect(lighting::Command::Probe);
+        else if (result->ble_ok && (w->action==BluetoothAction::On || w->action==BluetoothAction::Off)) {
+            auto s=lighting::inspect();
+            if (s.live && s.info.generation>=10 && s.info.solar==lighting::Solar::Ready &&
+                compare_versions(narrow_utf8(s.version),"0.0.4")>=0)
+                lighting::inspect(lighting::Command::Probe);
+        }
         if (!PostMessageW(w->window, WM_APP_BLE_DONE, 0, (LPARAM)result)) delete result;
     } else if (w->job == JOB_PROBE) {
         auto *result = new ProbeResult();
@@ -1139,7 +1148,7 @@ DWORD WINAPI worker_main(void *param) {
             }
             w->hid.close();
         }
-        if (w->job==JOB_KEYBOARD && result->ok) {
+        if ((w->job==JOB_KEYBOARD || w->job==JOB_RADIO) && result->ok) {
             lease.release();
             lighting::inspect(lighting::Command::Delayed);
         }

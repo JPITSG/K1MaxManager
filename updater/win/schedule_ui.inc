@@ -54,6 +54,7 @@ std::wstring automatic_status(const lighting::Snapshot &s) {
     if (a.plan.target==Target::None) return L"Inactive";
     std::wstring target=a.plan.target==Target::On ? L"On" : L"Off";
     switch (a.delivery) {
+        case Delivery::Manual: return a.plan.target==Target::On ? L"Off   ·   Manual" : L"On   ·   Manual";
         case Delivery::Confirmed: return target+L"   ·   Confirmed";
         case Delivery::Declined: return target+L"   ·   Declined";
         case Delivery::Unconfirmed: return target+L"   ·   Retry pending";

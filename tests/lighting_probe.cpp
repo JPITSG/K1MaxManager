@@ -8,10 +8,12 @@
 
 extern "C" int service_reply(const uint8_t *,uint8_t *,unsigned);
 extern "C" void service_seed(const solar_record *);
+extern "C" void service_manual(bool);
+extern "C" unsigned changes;
 using namespace lighting;
 namespace {
 enum class Fault { None, Model, Radio, Profile, Slot, Stale, Short, Retry, NoWrite, Cancel,
-                   Checksum, Lost, Partial, OldPart, BadNonce, StopRead, LongRead, Storage };
+                   Checksum, Lost, Partial, OldPart, BadNonce, StopRead, LongRead, Storage, LostAuto, WrongTarget };
 struct TestLink {
     Fault fault;
     int requests=0;
@@ -50,7 +52,12 @@ struct TestLink {
             if (fault==Fault::Lost && requests==2) return true;
             if (fault==Fault::Partial && requests==4) return false;
         }
+        auto prior=ack[1];
         assert(service_reply(data,ack,slot)==8);
+        if (stage_index(data)==SOLAR_AUTO) {
+            if (fault==Fault::LostAuto && requests==6) ack[1]=prior;
+            if (fault==Fault::WrongTarget) ack[2]^=1;
+        }
         if (requests>1 && fault==Fault::BadNonce) ack[6]^=1;
         if (requests>1 && fault==Fault::Storage) ack[1]=SOLAR_STORAGE;
         if (ack[1]==SOLAR_WORD+1 && fault==Fault::OldPart) ack[1]=SOLAR_WORD;
@@ -81,8 +88,8 @@ Report pull(Session &s,Fault fault,uint64_t time,unsigned slot=3) {
     if (slot==1 || fault==Fault::Model) assert(link.requests<=1);
     auto automatic=s.automatic;
     if (report.state==State::Confirmed)
-        apply_schedule(link,report,value,automatic,1234,[] { return sun::ticks*13426473600ULL; });
-    if (report.state!=State::Confirmed || report.solar!=Solar::Ready) assert(!link.rgb);
+        apply_schedule(link,report,value,automatic,0x04030201,[&] { return time; });
+    if (slot==4 || report.state!=State::Confirmed || report.solar!=Solar::Ready) assert(!link.rgb);
     else assert(link.rgb==1);
     s.publish_check(s.revision,report,value,time,automatic);
     assert(valid_details(s.report,s.details));
@@ -90,6 +97,37 @@ Report pull(Session &s,Fault fault,uint64_t time,unsigned slot=3) {
     return s.report;
 }
 
+void check_reconnect() {
+    Session s;
+    solar_record value{};
+    assert(k1_solar_parse("0","0","0",&value));
+    service_seed(&value);
+    uint64_t now=(11644473600ULL+1782000000)*sun::ticks;
+    // The PC remembers a confirmed On, but a newly booted keyboard starts Off.
+    s.automatic.plan=sun::calculate(value,now);
+    s.automatic.delivery=Delivery::Confirmed;
+    s.automatic.last=Target::On;
+    s.automatic.confirmed=now-sun::ticks;
+    pull(s,Fault::LostAuto,now,4);
+    assert(s.automatic.delivery==Delivery::Confirmed && changes==1);
+    auto edge=s.report.next;
+    solar_disconnect();
+    pull(s,Fault::None,now+1,4);
+    assert(changes==1 && s.report.next==edge);
+    service_manual(false);
+    solar_disconnect();
+    pull(s,Fault::None,now+2,4);
+    assert(s.automatic.delivery==Delivery::Manual && changes==1);
+    pull(s,Fault::WrongTarget,now+3,4);
+    assert(s.automatic.delivery==Delivery::Unconfirmed && changes==1);
+    pull(s,Fault::None,now+4,4);
+    assert(s.automatic.delivery==Delivery::Manual && changes==1);
+    pull(s,Fault::None,edge,4);
+    assert(s.automatic.delivery==Delivery::Confirmed && s.automatic.last==Target::Off && changes==1);
+    pull(s,Fault::None,s.report.next,4);
+    assert(s.automatic.last==Target::On && changes==2);
+    puts("Lighting Service: cold boot, lost reply, reconnect, manual choice and next switch PASS");
+}
 void check_sync() {
     TestLink guard{Fault::None};
     Reader<TestLink> reader{guard};
@@ -148,6 +186,7 @@ void check_sync() {
 }
 }
 int main() {
+    check_reconnect();
     check_sync();
     for (unsigned slot: {0u,1u,2u}) {
         TestLink link{Fault::None};

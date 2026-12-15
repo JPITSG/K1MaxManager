@@ -4,7 +4,7 @@
 #include "../../firmware/k1max_ansi_rgb/app/solar.h"
 
 // Manager and the independent service use the same transaction, part codes,
-// retries and integrity checks. Only the editor supplies a nonempty payload.
+// retries and integrity checks. Only the editor can change stored settings.
 static inline int k1_solar_request(const k1_ble_io *io,uint32_t nonce,unsigned op,
                                    const uint8_t body[SOLAR_SIZE],uint8_t word[2]) {
     uint8_t packet[20]={STAGE_PACKET,(uint8_t)nonce};
@@ -21,6 +21,8 @@ static inline int k1_solar_request(const k1_ble_io *io,uint32_t nonce,unsigned o
         if (n!=8 || reply[0]!=STAGE_ACK || memcmp(reply+4,&nonce,4)) continue;
         int code=reply[1];
         if (code==SOLAR_CONFLICT || code==SOLAR_STORAGE || code==SOLAR_REFUSED) return code;
+        if (op==SOLAR_AUTO && body && reply[2]==body[0] && reply[3]==SOLAR_INTERVAL &&
+            (code==SOLAR_APPLIED || code==SOLAR_HELD || code==SOLAR_MANUAL)) return code;
         if (op==SOLAR_READ && (code==SOLAR_EMPTY || code==SOLAR_INVALID)) return code;
         if (word && op>=SOLAR_READ && op<SOLAR_SAVE && (unsigned)code==SOLAR_WORD+op-SOLAR_READ) {
             memcpy(word,reply+2,2);

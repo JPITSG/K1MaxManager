@@ -31,13 +31,46 @@ inline uint64_t midnight(uint64_t now) {
     return (now/span+1)*span;
 }
 
+// The keyboard keeps the interval identity in volatile RAM. Only it can
+// distinguish a cold start from a manual choice or an expired idle timer.
+template<class Link> int reconcile(Link &link,const Plan &plan,uint32_t nonce) {
+    Reader<Link> reader{link};
+    auto write=[](void *ctx,const uint8_t *p,unsigned n) {
+        auto &r=*static_cast<Reader<Link> *>(ctx);
+        return !r.stopped && n==20 && p[0]==STAGE_PACKET && stage_index(p)==SOLAR_AUTO &&
+               !memcmp(p+8,"K1S1",4) && p[12]<=1 && p[13]==SOLAR_INTERVAL && r.link.send(p);
+    };
+    k1_ble_io io{&reader,reader.read,write,reader.wait,nullptr,nullptr};
+    uint8_t body[8]={uint8_t(plan.target==Target::On),SOLAR_INTERVAL};
+    auto until=plan.next/sun::ticks;
+    for (unsigned i=0;i<6;++i) body[i+2]=uint8_t(until>>(8*i));
+    return k1_solar_request(&io,nonce,SOLAR_AUTO,body,nullptr);
+}
+
 // Run only after a fresh settings read on this same encrypted connection.
-// Settings and firmware messages are never accepted by the RGB callback.
 template<class Link,class Clock> void apply_schedule(Link &link,Report &report,const solar_record &record,
                                                      Schedule &s,uint32_t nonce,Clock clock) {
     uint64_t now=clock();
     retarget(s,report.solar==Solar::Ready ? sun::calculate(record,now) : Plan{},now);
-    if (s.delivery==Delivery::Idle || s.delivery==Delivery::Confirmed) return;
+    if (s.delivery==Delivery::Idle) return;
+    if (report.generation>=10) {
+        auto result=reconcile(link,s.plan,solar_nonce(nonce));
+        s.error=report.error;
+        report.error=0;
+        if (result==SOLAR_APPLIED || result==SOLAR_HELD) {
+            if (result==SOLAR_APPLIED && s.commands!=UINT32_MAX) ++s.commands;
+            if (result==SOLAR_APPLIED || s.delivery!=Delivery::Confirmed) s.confirmed=clock();
+            s.last=s.plan.target;
+            s.delivery=Delivery::Confirmed;
+        } else if (result==SOLAR_MANUAL) {
+            s.delivery=Delivery::Manual;
+        } else {
+            s.delivery=result==SOLAR_REFUSED ? Delivery::Declined : Delivery::Unconfirmed;
+        }
+        return;
+    }
+    // Phase 4 compatibility for a keyboard awaiting its 0.1.0 upgrade.
+    if (s.delivery==Delivery::Confirmed || s.delivery==Delivery::Manual) return;
     Reader<Link> reader{link};
     auto write=[](void *ctx,const uint8_t *packet,unsigned size) {
         auto &r=*static_cast<Reader<Link> *>(ctx);

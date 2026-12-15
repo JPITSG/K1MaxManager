@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lighting.h"
 #include "battery.h"
+#include "solar.h"
 
 // Explicit commands change the base effect only. Fn/Caps and safety overlays
 // retain their usual priority, and retries do not write user settings.
@@ -19,4 +20,13 @@ bool k1_remote_rgb(bool on) {
     rgb_matrix_disable_time_reset();
     k1_power_activity();
     return rgb_matrix_is_enabled() && rgb_matrix_get_val() && !rgb_matrix_timeouted();
+}
+
+// The base enable and brightness survive an idle timeout. Avoid renewing
+// that timeout or overriding a manual change on a routine connection check.
+uint8_t solar_rgb(bool on,bool new_interval) {
+    bool enabled=rgb_matrix_is_enabled() && rgb_matrix_get_val()!=0;
+    if (enabled==on) return SOLAR_HELD;
+    if (!new_interval) return SOLAR_MANUAL;
+    return k1_remote_rgb(on) ? SOLAR_APPLIED : SOLAR_REFUSED;
 }

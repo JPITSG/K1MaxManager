@@ -39,7 +39,16 @@ void update(HWND hwnd) {
     auto counts=std::to_wstring(r.checks)+(r.checks==1 ? L" check" : L" checks");
     if (s.detailed) counts+=L"   ·   "+std::to_wstring(d.pulls)+(d.pulls==1 ? L" pull" : L" pulls");
     set(hwnd,Counts,s.live ? counts : L"—");
-    set(hwnd,Connection,s.live && r.state==State::Confirmed ? L"Bluetooth verified   ·   "+verified() : detail());
+    auto connection=s.live && r.state==State::Confirmed ? verified() : detail();
+    if (s.monitored) {
+        switch (s.monitoring.watch) {
+            case lighting::Watch::Online: connection+=L"   ·   Watching reconnects"; break;
+            case lighting::Watch::Offline: connection+=L"   ·   Disconnected"; break;
+            case lighting::Watch::Unavailable: connection+=L"   ·   Watch unavailable"; break;
+            default: break;
+        }
+    }
+    set(hwnd,Connection,connection);
     set(hwnd,Started,timestamp(r.started,true));
     set(hwnd,Latest,timestamp(r.attempted,true));
     set(hwnd,Success,timestamp(r.confirmed,true));
@@ -49,10 +58,15 @@ void update(HWND hwnd) {
         r.solar==Solar::Unsupported ? L"Install keyboard 0.0.9 or later for solar settings." :
         r.solar==Solar::Invalid ? L"Clear the invalid record in Solar settings, then save again." :
         r.solar==Solar::Empty ? L"Add a location and offset in Solar settings." :
+        r.generation==9 ? L"Update the keyboard to 0.1.0 to preserve manual changes." :
+        s.version==L"0.0.3" ? L"Update the service to monitor keyboard reconnects." :
         r.solar==Solar::Ready && r.state!=State::Confirmed ? L"Showing the last reading. A fresh check is pending." :
+        a.delivery==Delivery::Manual ? L"Manual RGB stays in effect until the next scheduled switch." :
         a.delivery==Delivery::Declined ? L"Keyboard declined RGB. Check power, then choose Check now." :
         a.delivery==Delivery::Unconfirmed ? (a.error ? format(L"RGB unconfirmed   ·   Windows 0x%08lX   ·   Retrying",(unsigned long)a.error) :
                                                       L"Waiting to retry an unconfirmed RGB command.") :
+        s.monitoring.watch==lighting::Watch::Unavailable ? L"Use Check now after reconnecting. Scheduled switches still run." :
+        s.monitored ? format(L"Reconnects this session   %lu     ·     Times shown in local time",(unsigned long)s.monitoring.reconnects) :
         L"All times are local to this PC. Keyboard idle timeout still applies.");
     bool available=installed() && !busy();
     for (auto action : actions) {
@@ -89,7 +103,7 @@ void init(HWND hwnd,Panel &panel) {
     label(Evening,322,336,286,23,app.button,L"",SS_RIGHT);
     label(-2,26,367,200,25,app.body,L"Next switch");
     label(NextSwitch,240,367,368,25,app.body,L"",SS_RIGHT);
-    label(-2,26,396,210,25,app.body,L"Last confirmed command");
+    label(-2,26,396,210,25,app.body,L"Last schedule confirmation");
     label(LastCommand,240,396,368,25,app.body,L"",SS_RIGHT);
     label(-1,54,456,240,28,app.mid,L"Service session");
     label(Version,80,47,370,23,app.small);
