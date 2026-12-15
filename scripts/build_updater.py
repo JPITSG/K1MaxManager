@@ -21,9 +21,9 @@ UPDATER = ROOT / "updater"
 BUILD = ROOT / "build/updater"
 EXE_NAME = "K1MaxUpdater.exe"
 KEYBOARD_JSON = ROOT / "firmware/k1max_ansi_rgb/keyboard.json"
-CORE_SOURCES = ("k1_image.c", "k1_dfuse.c", "k1_bridge.c")
-WIN_SOURCES = ("main.cpp", "device.cpp")
-LIBRARIES = ("setupapi", "hid", "gdiplus", "comctl32", "uxtheme", "shell32", "ole32", "gdi32", "user32")
+CORE_SOURCES = ("k1_image.c", "k1_dfuse.c", "k1_bridge.c", "k1_ble.c")
+WIN_SOURCES = ("main.cpp", "device.cpp", "bluetooth.cpp")
+LIBRARIES = ("setupapi", "hid", "gdiplus", "comctl32", "uxtheme", "shell32", "ole32", "runtimeobject", "bcrypt", "gdi32", "user32")
 # Single-digit minor/patch: QMK's USB bcdDevice and the radio's five-byte field.
 KEYBOARD_VERSION = re.compile(r"^[0-9]{1,2}\.[0-9]\.[0-9]$")
 RADIO_VERSION = re.compile(r"^[0-9]\.[0-9]\.[0-9]$")

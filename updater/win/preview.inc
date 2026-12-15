@@ -27,7 +27,7 @@ void preview_state(const std::wstring &command_line) {
         app.radio_version = "0.2.7";
         append_log(L"21:14:03  Keyboard detected, firmware 1.0.0");
         append_log(L"21:14:05  Radio firmware 0.2.7");
-    } else if (state == L"current" || state == L"complete") {
+    } else if (state == L"current" || state == L"complete" || state == L"ble" || state == L"blebusy" || state == L"blepartial") {
         k1_version v;
         k1_version_parse(K1_BUNDLE_KB_VERSION, &v);
         keyboard((uint16_t)((v.major / 10) << 12 | (v.major % 10) << 8 | v.minor << 4 | v.patch), K1_TRANSPORT_BT);
@@ -54,7 +54,19 @@ void preview_state(const std::wstring &command_line) {
         app.dfu.count = 1;
         append_log(L"21:15:40  STM32 bootloader detected; WinUSB driver not bound");
     }
-    if (state == L"flash") {
+    if (state == L"blebusy") {
+        app.job = JOB_BLE;
+    } else if (state == L"ble" || state == L"blepartial" || state == L"bleonly") {
+        bool usb = state != L"bleonly", both = state == L"ble";
+        app.last_ble = {true, usb, both, both ? "Bluetooth passed 2/2  |  USB bridge passed 2/2" :
+                                          usb ? "Bluetooth passed 2/2  |  USB bridge unconfirmed" :
+                                                "Bluetooth passed 2/2  |  USB bridge not tested"};
+        append_log(L"21:15:40  BLE: round 2/2 matched all 20 bytes on an uncached read.");
+        append_log(L"21:15:40  BLE: original radio value verified.");
+        append_log(L"21:15:40  Link test: " + widen(app.last_ble.message));
+    } else if (state == L"blefail") {
+        app.last_ble.message = "No paired Keychron K1 Max. Pair in Windows and select its BT slot.";
+    } else if (state == L"flash") {
         app.job = JOB_KEYBOARD;
         append_log(L"21:15:44  Flashing keyboard firmware " + widen(K1_BUNDLE_KB_VERSION) + L", keeping settings");
         append_log(L"21:15:44  Bootloader layout @Internal Flash  /0x08000000/04*016Kg,01*064Kg,01*128Kg");
@@ -100,7 +112,8 @@ bool check_preview() {
         if (app.dark_mode_on != dark_mode || app.job != job || app.permille != position || app.status != status ||
             app.status_tone != tone || GetWindowTextLengthW(app.log) != lines) return false;
         if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
-        if (flashing() && (IsWindowEnabled(app.keep) || IsWindowEnabled(app.rescan) ||
+        if ((busy() || app.dfu.count || app.kb.count > 1) && IsWindowEnabled(app.ble)) return false;
+        if ((flashing() || job == JOB_BLE) && (IsWindowEnabled(app.keep) || IsWindowEnabled(app.rescan) ||
                            IsWindowEnabled(app.flash_kb) || IsWindowEnabled(app.flash_radio))) return false;
     }
     return true;

@@ -476,6 +476,30 @@ static void maintenance_test(void) {
     enable_sleep(true); // Normal power saving can negotiate again after cleanup.
 }
 
+static void ble_observation_test(void) {
+    // The host sends only a one-byte read command. Its sequence differs
+    // from the SPI request and response sequences assigned by the chips.
+    uint8_t raw[32]={0xAA,0x55,3,0xFC,42,0x6D,0x6D,0};
+    unsigned before=sends, replies=hid_sends, resets=radio_resets;
+    lkbt51_dfu_rx(raw,sizeof(raw));
+    assert(sends==before+1 && sent[5]==0x55 && sent[6]==3 && sent[9]==0x6D);
+    memset(received,0,sizeof(received));
+    uint8_t *p=received+14;
+    const uint8_t header[]={0xAA,0x57,27,0xE4,15,0xA3,sent[8],0x6D,0,20};
+    memcpy(p,header,sizeof(header));
+    for(unsigned i=0;i<20;i++) p[10+i]=(uint8_t)(i*11);
+    unsigned sum=0;
+    for(unsigned i=5;i<30;i++)sum+=p[i];
+    p[30]=(uint8_t)sum;
+    p[31]=(uint8_t)(sum>>8);
+    input=false; lkbt51_task();
+    assert(hid_sends==replies+1 && radio_resets==resets && sends==before+1);
+    assert(hid[0]==3 && hid[1]==0xAA && hid[2]==0x57 && hid[3]==24 && hid[4]==231);
+    assert(!memcmp(hid+5,p+4,26) && !lkbt51_io_pending());
+    p[30]^=1; input=false; lkbt51_task();
+    assert(hid_sends==replies+1); // Corrupt SPI data cannot reach the PC.
+}
+
 static void drain_levels(uint8_t first, uint8_t last) {
     for(unsigned level=first;level<=last;level++) {
         lkbt51_task(); assert(sent[9]==0x32 && sent[10]==level);
@@ -516,6 +540,6 @@ static void control_backpressure_test(void) {
 }
 
 int main(void) {
-    wake_test(); factory_bounds_test(); report_ack_test(); dfu_format_test(); idle_config_test(); factory_overlay_test(); status_events_test(); sleep_protocol_test(); diagnostic_test(); maintenance_test(); control_backpressure_test();
+    wake_test(); factory_bounds_test(); report_ack_test(); dfu_format_test(); idle_config_test(); factory_overlay_test(); status_events_test(); sleep_protocol_test(); diagnostic_test(); maintenance_test(); ble_observation_test(); control_backpressure_test();
     puts("radio wake/ACKs/framing, bounded control backpressure, factory bounds/version and factory overlays with stored RGB off: PASS");
 }

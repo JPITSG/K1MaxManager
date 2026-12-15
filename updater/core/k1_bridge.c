@@ -245,6 +245,7 @@ int k1_bridge_probe(k1_bridge *b, bool read_radio, k1_probe *out) {
     r = k1_bridge_diag(b, 0, NULL, 0, s);
     if (r == K1_EFAIL) return r;
     out->diag_protocol = r == K1_OK ? s[4] : 0;
+    out->updating = out->diag_protocol == 2 && (s[26] || s[27]);
     if (read_radio && out->transport == K1_TRANSPORT_BT) {
         out->radio_read = true;
         r = k1_radio_version(b, out->radio_version);
@@ -252,6 +253,24 @@ int k1_bridge_probe(k1_bridge *b, bool read_radio, k1_probe *out) {
         if (b->io_error) return K1_EFAIL; /* Otherwise b->error explains the radio. */
     }
     return K1_OK;
+}
+
+int k1_bridge_check_ble(k1_bridge *b, const uint8_t expected[20]) {
+    if (b->maintenance_owned || b->io_error) return fail(b, K1_EFAIL, "USB bridge unavailable for Bluetooth test");
+    const uint8_t query = 0x6D;
+    uint8_t r[K1_REPORT_SIZE];
+    // No maintenance, restart or CS manipulation. The STM32 assigns its
+    // own SPI sequence, so use the full fresh challenge to reject old data.
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        if (attempt) pause_ms(b, 60);
+        if (command(b, &query, 1, false, false) != K1_OK) return K1_EFAIL;
+        int status = reply(b, query, 600, r);
+        if (status == K1_ETIMEOUT) continue;
+        if (status != K1_OK) return status;
+        if (r[4] != 24 || r[11] != 20) return fail(b, K1_EFAIL, "Invalid 0x6D radio reply length");
+        if (!memcmp(r + 12, expected, 20)) return K1_OK;
+    }
+    return fail(b, K1_ETIMEOUT, "No matching 0x6D reply from keyboard");
 }
 
 static int check_dfu_protocol(k1_bridge *b) {

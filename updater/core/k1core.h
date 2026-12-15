@@ -109,6 +109,7 @@ typedef struct {
     int transport;         /* 1 USB, 2 Bluetooth, 4 2.4 GHz; 0 unknown. */
     bool usb_power;
     int diag_protocol;     /* 2 = maintenance-capable custom firmware, 0 = none. */
+    bool updating;         /* Exclusive maintenance or OTA already active. */
     bool radio_read;       /* A radio version query was attempted. */
     bool radio_ok;
     char radio_version[8];
@@ -123,6 +124,9 @@ int k1_bridge_protocol(k1_bridge *bridge);
 int k1_bridge_transport(k1_bridge *bridge, int *transport, bool *usb_power);
 int k1_bridge_diag(k1_bridge *bridge, uint8_t op, const uint8_t *args, unsigned count, uint8_t reply[K1_REPORT_SIZE]);
 int k1_radio_version(k1_bridge *bridge, char version[8]);
+/* Read-only vendor RAM check in normal BT mode. The expected bytes never
+ * go onto USB. Only the 0x6D query is sent. */
+int k1_bridge_check_ble(k1_bridge *bridge, const uint8_t expected[20]);
 /* Complete maintenance-mode update, including cleanup after a failure. */
 int k1_radio_update(k1_bridge *bridge, const uint8_t *image, size_t length, const char *version);
 

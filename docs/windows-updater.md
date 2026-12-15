@@ -8,10 +8,20 @@ The keyboard and radio cards show installed and bundled versions side by side. E
 
 | Card | Installed version | Status |
 |---|---|---|
-| Keyboard | USB device version (QMK `usb.device_version`) | Current, Update available, DFU ready, Driver needed, Not found |
-| Radio | Queried through the keyboard (command `0x60`), BT mode only | Current, Update available, Newer, Switch to BT, No reply |
+| Keyboard | USB device version (QMK `usb.device_version`) | Current, Update available, DFU ready, Driver needed, USB offline |
+| Radio | Queried through the keyboard (command `0x60`), BT mode only | Current, Update available, Newer, Switch to BT, No reply, USB offline |
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
+
+## Bluetooth link test
+
+**Test Bluetooth** runs a temporary read/write check against the paired K1 Max on Windows 10 version 1703 or later. No firmware installation is needed. It works with USB unplugged. A data cable lets the app independently check the Bluetooth test values through the STM32. The two flash cards show USB status, so **USB offline** is expected on battery.
+
+1. Select **BT** and the slot paired to this PC. Confirm you can type over Bluetooth. Close VIA and other keyboard tools.
+2. Connect USB without changing the mode switch. Wait for the installed versions to appear. Choose **Test Bluetooth**. Expect **Bluetooth passed 2/2** and **USB bridge passed 2/2**.
+3. Unplug USB, wake the keyboard, wait for **USB disconnected**, then choose **Test Bluetooth** again. Expect **Bluetooth passed 2/2** and **USB bridge not tested**.
+
+If the USB check is unconfirmed, check that the cable supports data, choose **Rescan**, wait for the radio version and retry. For other failures, record the result and the last Bluetooth entries in **Activity**. See [Phase 1 and the wireless roadmap](bluetooth-link.md) for what the checks prove. Both flash buttons still require USB.
 
 ## Keyboard (STM32 DFU)
 
@@ -53,7 +63,7 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete` and `failed`.
+On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial` and `blefail`.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 

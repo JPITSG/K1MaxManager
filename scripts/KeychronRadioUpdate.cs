@@ -100,6 +100,23 @@ class KeychronRadioUpdate {
    if(b[4]>25) { var next=Read(1500); if(next==null || next.Length!=33 || next[0]!=0 || next[1]!=3)throw new Exception("Missing version continuation"); }
    Log("Running radio version "+version); return version;
  }
+ // Same read-only 0x6D observer as k1_bridge_check_ble. Only the Windows
+ // Bluetooth client generates challenges. The USB side never sends them.
+ static bool MatchBleValue(byte[] report, byte[] expected) {
+   if(report[4]!=24 || report[11]!=20)throw new Exception("Invalid 0x6D radio reply length");
+   for(int i=0;i<20;i++)if(report[12+i]!=expected[i])return false;
+   return true;
+ }
+ static bool CheckBleValue(byte[] expected) {
+   if(maintenanceOwned || expected.Length!=20)throw new Exception("Bluetooth test unavailable");
+   for(int attempt=0;attempt<3;attempt++) {
+     if(attempt>0)Thread.Sleep(60);
+     Command(new byte[]{0x6D},false);
+     try { if(MatchBleValue(Reply(0x6D,600),expected))return true; }
+     catch(TimeoutException) {}
+   }
+   return false;
+ }
  static void CheckDfuProtocol() {
    // This read-only query can lose its reply on the bridge. Retry without
    // manipulating CS between attempts; always require the actual response.
@@ -270,7 +287,12 @@ class KeychronRadioUpdate {
        bool rejected=false; try { AcceptBlockReply(reply,0,0x55667788U,0x11223344U,test==2?0:4096); } catch(Exception) { rejected=true; }
        if(!rejected)throw new Exception("Invalid block ACK was not rejected");
      }
-     Console.WriteLine("CRC and block-ACK self-tests passed; no device opened."); return 0;
+     var sample=new byte[20];reply[4]=24;reply[11]=20;
+     for(int i=0;i<20;i++)reply[12+i]=sample[i]=(byte)i;
+     if(!MatchBleValue(reply,sample))throw new Exception("Bluetooth readback rejected");
+     reply[31]^=1;
+     if(MatchBleValue(reply,sample))throw new Exception("Stale Bluetooth readback accepted");
+     Console.WriteLine("CRC, block-ACK and Bluetooth readback self-tests passed; no device opened."); return 0;
    }
    bool diagnostic=args.Length==1 && args[0]=="--diagnostic";
    bool status=args.Length==1 && args[0]=="--status";

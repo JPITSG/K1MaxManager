@@ -4,6 +4,7 @@
 // The simulators follow the device behavior the firmware and the hardware-
 // verified C# updater rely on; they are not physical validation.
 #include "k1core.h"
+#include "k1_ble.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -350,6 +351,8 @@ typedef struct {
     unsigned drop_query_60, drop_block_reply, drop_block_once_at, duplicate_at, dead_after_block, retries_same_sequence;
     unsigned blocks_seen;
     int last_index;
+    uint8_t mailbox[20];
+    unsigned observed, observation_fault;
 } radio_sim;
 
 static void push(radio_sim *r, const uint8_t *report) {
@@ -394,6 +397,17 @@ static void radio_command(radio_sim *r, const uint8_t *raw) {
     if (r->now < r->rebooting_until) return;
     uint8_t data[40] = {sequence, payload[0], 0};
     switch (payload[0]) {
+        case 0x6D:
+            assert(length == 1 && raw[1] == 0x55 && !r->maintenance);
+            for (int i=8; i<32; ++i) assert(!raw[i]); // No BLE data in outgoing USB traffic.
+            ++r->observed;
+            if (r->observation_fault == 1) return;
+            data[0] = 217; // SPI request ID belongs to the keyboard.
+            data[3] = 20;
+            memcpy(data+4, r->mailbox, 20);
+            if (r->observation_fault == 2 || (r->observation_fault == 4 && r->observed == 1)) data[23] ^= 1;
+            ota_send(r, 33, data, r->observation_fault == 3 ? 23 : 24);
+            return;
         case 0x60:
             if (r->drop_query_60) { --r->drop_query_60; return; }
             memcpy(data + 3, "KCH_KB1", 7);
@@ -530,6 +544,106 @@ static radio_sim *radio_reset(void) {
     return &r;
 }
 
+typedef struct {
+    radio_sim *radio;
+    k1_bridge bridge;
+    int writes, reads;
+    int lose_write, fail_write, disconnect, short_read, conflict;
+    uint8_t captured[3][20];
+} ble_sim;
+
+static int ble_read(void *ctx, uint8_t *out) {
+    ble_sim *s = ctx;
+    int n = ++s->reads;
+    if (s->disconnect && n >= s->disconnect) return -1;
+    if (s->conflict == n) s->radio->mailbox[19] ^= 0x80;
+    memcpy(out, s->radio->mailbox, 20);
+    return s->short_read == n ? 19 : 20;
+}
+
+static bool ble_write(void *ctx, const uint8_t *frame) {
+    ble_sim *s = ctx;
+    assert(s->writes < 3);
+    memcpy(s->captured[s->writes++], frame, 20);
+    if (s->lose_write != s->writes) memcpy(s->radio->mailbox, frame, 20);
+    return s->writes != s->fail_write;
+}
+
+static void ble_sleep(void *ctx, unsigned ms) { ((ble_sim *)ctx)->radio->now += ms; }
+static bool ble_observe(void *ctx, const uint8_t *expected) {
+    return k1_bridge_check_ble(&((ble_sim *)ctx)->bridge, expected) == K1_OK;
+}
+
+static k1_ble_result ble_run(ble_sim *s, bool usb) {
+    const uint8_t nonce[K1_BLE_NONCE] = {0, 0xAA, 0xFF, 3, 5, 6, 9, 0x57, 0, 0xB2};
+    k1_hid_io hid = {s->radio, sim_write, sim_read, sim_sleep, sim_now, quiet_log, sim_progress};
+    k1_bridge_init(&s->bridge, &hid);
+    k1_ble_io io = {s, ble_read, ble_write, ble_sleep, quiet_log, usb ? ble_observe : NULL};
+    k1_ble_result out = k1_ble_test(&io, nonce);
+    assert(!s->radio->updates && !s->radio->dfu && !s->radio->resumes && !s->radio->cs_lows);
+    assert(!s->radio->blocks_seen && !s->radio->maintenance && !s->radio->verified);
+    return out;
+}
+
+static void ble_tests(void) {
+    const uint8_t id[] = {2,0x34,0x34,0x10,0x0A,2,2}, model[] = "Keychron K1 Max", rev[] = "0.2.8";
+    assert(k1_ble_identity(id,7,model,15,rev,5) && k1_ble_identity(id,7,model,16,rev,5));
+    assert(!k1_ble_identity(id,6,model,15,rev,5) && !k1_ble_identity(id,7,model,14,rev,5));
+    assert(!k1_ble_identity(id,7,model,16,(const uint8_t *)"0.2.9",5));
+    for (int i=0; i<5; ++i) {
+        uint8_t wrong[7]; memcpy(wrong,id,7); wrong[i] ^= 1;
+        assert(!k1_ble_identity(wrong,7,model,15,rev,5));
+    }
+
+    ble_sim s = {.radio=radio_reset()};
+    k1_ble_result out = ble_run(&s, true);
+    assert(!out.error && out.rounds==2 && out.restored && out.observations==2);
+    assert(s.writes==3 && s.radio->observed==2 && memcmp(s.captured[0],s.captured[1],20));
+    assert(!memcmp(s.captured[2], (uint8_t[20]){0},20));
+    for (int i=0; i<2; ++i) {
+        uint8_t *frame=s.captured[i];
+        assert(!memcmp(frame, "K1\x01\x01",4) && frame[4]==i+1 && !frame[5]);
+        assert(le32(frame+16)==~k1_crc32_update(UINT32_MAX,frame,16));
+    }
+    // A previous interrupted run is recognized, but cannot count as a new reply.
+    uint8_t saved[20]; memcpy(saved,s.captured[0],20);
+    s=(ble_sim){.radio=radio_reset()};
+    memcpy(s.radio->mailbox,saved,20);
+    out=ble_run(&s,false);
+    assert(!out.error && out.rounds==2 && !out.observations && !s.radio->observed);
+    assert(memcmp(s.captured[0],saved,20) && !memcmp(s.radio->mailbox,saved,20));
+    s.radio->mailbox[17]^=1;
+    out=ble_run(&s,false);
+    assert(out.error && !out.write_attempted && s.writes==3);
+    s=(ble_sim){.radio=radio_reset(),.short_read=1};
+    out=ble_run(&s,true);
+    assert(out.error && !s.writes);
+    s=(ble_sim){.radio=radio_reset(),.lose_write=2};
+    out=ble_run(&s,true);
+    assert(out.error && out.rounds==1 && out.restored && s.reads<=10);
+    s=(ble_sim){.radio=radio_reset(),.fail_write=1};
+    out=ble_run(&s,true);
+    assert(out.error && !out.rounds && out.restored && s.writes==2);
+    s=(ble_sim){.radio=radio_reset(),.disconnect=3};
+    out=ble_run(&s,true);
+    assert(out.error && !out.restored && out.rounds==1);
+    s=(ble_sim){.radio=radio_reset(),.lose_write=3};
+    out=ble_run(&s,true);
+    assert(out.error && !out.restored && out.rounds==2);
+    s=(ble_sim){.radio=radio_reset(),.conflict=2};
+    out=ble_run(&s,true);
+    assert(out.error && !out.restored && s.writes==1 && !out.rounds);
+    for (unsigned kind=1;kind<=4;++kind) {
+        s=(ble_sim){.radio=radio_reset()};
+        s.radio->observation_fault=kind;
+        out=ble_run(&s,true);
+        assert(!out.error && out.restored && out.rounds==2);
+        if (kind==4) assert(out.observations==2 && s.radio->observed==3);
+        else assert(!out.observations && s.radio->observed<=6);
+    }
+    puts("Bluetooth: identity, fresh reads, conflicts, restoration, independent USB observation and failure isolation: PASS");
+}
+
 static void radio_tests(void) {
     static uint8_t image[0x20000];
     size_t length = make_radio_image(image, 0x18394, "0.2.8");
@@ -611,5 +725,6 @@ int main(int argc, char **argv) {
     image_tests(argc > 1 ? argv[1] : NULL, argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : "0.2.8");
     dfu_tests();
     radio_tests();
+    ble_tests();
     return 0;
 }

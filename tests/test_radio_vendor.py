@@ -4,6 +4,7 @@ Peripheral transfers and the HID FIFO boundary are modeled. The notification,
 read cleanup and command-dispatch instructions themselves are not stubbed.
 """
 import unittest
+import uuid
 from test_radio_patch import ROOT, TC32, radio
 import radio_sleep as sleep
 
@@ -46,6 +47,57 @@ class VendorRadioTests(unittest.TestCase):
         self.assertEqual(cpu.ram[0x847C04] & 31, leds)
         self.assertEqual(cpu.ram[0x8441F5], 2)
         self.assertFalse(cpu.ram[sleep.GPIO_OUT] & 4)
+
+    def test_bluetooth_value_round_trip_and_spi_observation(self):
+        cpu = self.cpu()
+        # Initialize the actual attribute table from the boot copy literals.
+        src, start, end = (cpu.read(p, 4) for p in (0x168, 0x16C, 0x170))
+        for offset in range(0, end-start, 4):
+            cpu.write(start+offset, cpu.read(src+offset, 4), 4)
+        self.call(cpu, 0x94AC)  # vendor service registration
+        table = cpu.read(0x845410, 4)
+        self.assertEqual(table, 0x848940)
+        def value(handle):
+            return cpu.read(table + 24*handle + 12, 4)
+        for ptr, suffix in ((value(24), '1912'), (value(29)+3, '2b15')):
+            self.assertEqual(str(uuid.UUID(int=cpu.read(ptr, 16))), '00010203-0405-0607-0809-0a0b0c0d' + suffix)
+        self.assertEqual(cpu.read(value(29), 3), 0x1E16)  # handle 30, read/write-cmd/notify
+        self.assertEqual(value(30), 0x844120)
+        self.assertEqual(cpu.read(table + 24*30 + 4, 4), 20)
+        self.assertEqual(cpu.read(0x4120, 20), 0)
+        # Model only the link-layer packet buffers and negotiated ATT MTU.
+        packet, response = 0x847000, 0x847100
+        cpu.write(0x845454, response, 4)
+        cpu.write(0x8453F2, 23, 2)
+        def att(opcode, payload=b'', handle=30):
+            l2cap = len(payload)+3
+            frame = bytes([2, l2cap+4, l2cap, 0, 4, 0, opcode, handle, 0]) + payload
+            cpu.write(packet, int.from_bytes(frame, 'little'), len(frame))
+            return self.call(cpu, 0x1593C, (0, packet))
+        # Exercise the vendor setters with the K1 Max name and USB VID/PID.
+        name = b"Keychron K1 Max"
+        cpu.write(0x844110, cpu.read(0x4110, 7), 7)
+        cpu.write(0x8441A4, len(name), 1)
+        cpu.write(0x8441A5, int.from_bytes(name, 'little'), len(name))
+        self.call(cpu, 0x94BC)
+        self.call(cpu, 0x9678, (0x3434, 0x0A10))
+        for handle, expected in ((11, bytes.fromhex("02 34 34 10 0a 02 02")), (13, name), (17, radio.REPORTED_VERSION)):
+            self.assertEqual(att(0x0A, handle=handle), response)
+            self.assertEqual(cpu.read(response+2, 2), 1+len(expected))
+            self.assertEqual(cpu.read(response+7, len(expected)), int.from_bytes(expected, 'little'))
+        for sample in (bytes(range(20)), bytes(reversed(range(20))), bytes(20)):
+            self.assertEqual(att(0x52, sample), 0)  # ATT Write Command
+            self.assertEqual(att(0x0A), response)  # ATT Read Request
+            self.assertEqual(cpu.read(response+2, 2), 21)
+            self.assertEqual(cpu.read(response+6, 1), 0x0B)
+            self.assertEqual(cpu.read(response+7, 20).to_bytes(20, 'little'), sample)
+            cpu.ram[0x847B00] = 0x6D
+            self.call(cpu, 0xA2A4, (42, 0, 0x847B00, 1))
+            spi = cpu.read(0x847F0A, 32).to_bytes(32, 'little')
+            self.assertEqual(spi[:4], bytes.fromhex("aa 57 1b e4"))
+            self.assertEqual(spi[5:30], bytes((0xA3, 42, 0x6D, 0, 20)) + sample)
+            self.assertEqual(int.from_bytes(spi[30:], 'little'), sum(spi[5:30]))
+            self.call(cpu, 0xE90)
 
     def test_caps_read_then_next_report_is_ready(self):
         for leds in (0, 2):

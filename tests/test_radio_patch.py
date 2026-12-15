@@ -66,6 +66,23 @@ class TC32:
             d, s = op & 7, (op >> 3) & 7
             if op & 0xF800 == 0x0800:  # PC-relative word load
                 self.r[(op >> 8) & 7] = self.read(((pc+4) & ~3) + (op & 255)*4, 4)
+            elif op & 0xF800 == 0x7800:  # form SP-relative pointer
+                self.r[(op >> 8) & 7] = self.r[13] + (op & 255)*4
+            elif op & 0xFE00 == 0x1000:  # indexed word store
+                self.write(self.r[s] + self.r[(op >> 6) & 7], self.r[d], 4)
+            elif op & 0xFE00 == 0x1800:  # indexed word load
+                self.r[d] = self.read(self.r[s] + self.r[(op >> 6) & 7], 4)
+            elif op & 0xFFC0 == 0x0200:  # test bits, no destination
+                self.zero = (self.r[d] & self.r[s]) == 0
+            elif op & 0xFE00 == 0xEE00:  # subtract small immediate
+                left, imm = self.r[s], (op >> 6) & 7
+                self.compare(left, imm)
+                self.r[d] = (left - imm) & 0xFFFFFFFF
+            elif op & 0xF800 == 0xE000:  # arithmetic shift right
+                value = self.r[s]
+                if value & 0x80000000: value -= 0x100000000
+                self.r[d] = (value >> (((op >> 6) & 31) or 32)) & 0xFFFFFFFF
+                self.zero, self.negative = not self.r[d], value < 0
             elif op & 0xFE00 == 0x6400:  # push low registers and optional LR
                 registers = [i for i in range(8) if op & (1 << i)] + ([14] if op & 0x100 else [])
                 self.r[13] -= len(registers)*4
@@ -110,7 +127,7 @@ class TC32:
                 self.r[d] = value & 0xFFFFFFFF
                 self.zero, self.carry = self.r[d] == 0, value > 0xFFFFFFFF
             elif op & 0xFE00 in (0x1400, 0x1C00):  # indexed byte store/load
-                address = self.r[s] + self.r[(op >> 6) & 7]
+                address = (self.r[s] + self.r[(op >> 6) & 7]) & 0xFFFFFFFF
                 if op & 0x0800: self.r[d] = self.read(address, 1)
                 else: self.write(address, self.r[d], 1)
             elif op & 0xF800 == 0xB000:
@@ -165,10 +182,11 @@ class TC32:
             elif op & 0xFE00 == 0xEC00:
                 self.r[d] = (self.r[s] + ((op >> 6) & 7)) & 0xFFFFFFFF
                 self.zero = self.r[d] == 0
-            elif op & 0xFF00 in (0xC000, 0xC100, 0xC400, 0xC500, 0xC800, 0xC900, 0xCC00):
-                taken = {0xC000: self.zero, 0xC100: not self.zero,
+            elif op & 0xFF00 in (0xC000, 0xC100, 0xC200, 0xC400, 0xC500, 0xC800, 0xC900, 0xCA00, 0xCC00):
+                taken = {0xC000: self.zero, 0xC100: not self.zero, 0xC200: self.carry,
                          0xC400: self.negative, 0xC500: not self.negative,
                          0xC800: self.carry and not self.zero, 0xC900: not self.carry or self.zero,
+                         0xCA00: self.negative == self.overflow,
                          0xCC00: not self.zero and self.negative == self.overflow}[op & 0xFF00]
                 offset = (op & 255) - (256 if op & 128 else 0)
                 if taken: next_pc = pc+4+offset*2

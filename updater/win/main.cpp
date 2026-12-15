@@ -15,6 +15,7 @@
 #include <vector>
 #include "bundle.h"
 #include "device.h"
+#include "bluetooth.h"
 #include "k1core.h"
 #include "resource.h"
 
@@ -22,10 +23,10 @@ using namespace ui;
 
 namespace {
 
-enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM };
+enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE };
 enum { TIMER_SCAN = 1 };
-enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO };
+enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
 
 std::wstring widen(const std::string &s) {
@@ -160,6 +161,9 @@ enum class Radio { Unknown, Reading, Known, Failed };
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
     HWND light_mode = nullptr, dark_mode = nullptr;
+    HWND ble = nullptr;
+    BluetoothResult last_ble;
+    bool close_after_test = false;
     UINT dpi = 96;
     bool dark_mode_on = false;
     HFONT title = nullptr, subtitle = nullptr, label = nullptr, big = nullptr, mid = nullptr, body = nullptr, small = nullptr,
@@ -283,7 +287,7 @@ Card keyboard_card() {
         c.hint = cmp == 0 ? L"Your keyboard is up to date. To reinstall, follow the DFU instructions in Help."
                           : L"Unplug USB. Hold reset under the Space keycap, reconnect USB and release after 2 seconds.";
     } else {
-        c.pill = L"Not found";
+        c.pill = L"USB offline";
         c.values[0] = L"—";
         c.values[1] = L"—";
         c.hint = L"Connect via USB. For DFU mode, hold reset under the Space keycap while plugging in.";
@@ -316,7 +320,7 @@ Card radio_card() {
         return c;
     }
     if (app.kb.count != 1) {
-        c.pill = L"Not found";
+        c.pill = L"USB offline";
         c.values[0] = L"—";
         c.values[1] = L"—";
         c.hint = L"Connect the USB cable and set the mode switch to BT to check or update the radio.";
@@ -404,9 +408,10 @@ int text_width(HDC dc, HFONT font, const std::wstring &s) {
 
 /* ---- Layout (logical pixels at 96 DPI, scaled by S) -------------------------- */
 
-constexpr int kWidth = 940, kHeight = 652, kMargin = 28, kGap = 20, kToolbar = 66;
+constexpr int kWidth = 940, kHeight = 738, kMargin = 28, kGap = 20, kToolbar = 66;
 constexpr int kCardTop = 142, kCardHeight = 350, kCardWidth = (kWidth - kMargin * 2 - kGap) / 2;
-constexpr int kLogTop = kCardTop + kCardHeight + 16, kLogBottom = kHeight - 20;
+constexpr int kBleTop = kCardTop + kCardHeight + 16;
+constexpr int kLogTop = kBleTop + 86, kLogBottom = kHeight - 20;
 constexpr int kThemeX = kWidth - kMargin - 168;
 constexpr UINT left_text = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
 constexpr UINT right_text = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
@@ -429,7 +434,7 @@ void dot(G::Graphics &g, int x, int y, int radius, COLORREF ink) {
 
 void paint_header(HDC dc) {
     const auto &p = colors();
-    std::wstring connection = L"Waiting for USB";
+    std::wstring connection = L"USB disconnected";
     Tone tone = Tone::Quiet;
     if (app.kb.count > 1 || app.dfu.count > 1) {
         connection = L"Multiple devices";
@@ -521,6 +526,35 @@ void paint_card(HDC dc, int index, const Card &c) {
     if (index) text(dc, app.small, p.muted, L"About 2 minutes", box(45, 294, 200, 333), left_text);
 }
 
+void paint_bluetooth(HDC dc) {
+    const auto &p = colors();
+    std::wstring line = L"Pair in Windows, select BT and wake the keyboard. Connect USB for a second check.";
+    Tone tone = Tone::Quiet;
+    if (app.job == JOB_BLE) {
+        line = app.close_after_test ? L"Waiting for the test to finish before closing…" : L"Testing the link… Keep the keyboard awake and connected.";
+        tone = Tone::Info;
+    } else if (flashing() || app.dfu.count) {
+        line = L"Available after the keyboard returns to normal operation.";
+    } else if (app.kb.count > 1) {
+        line = L"Connect just one K1 Max before testing.";
+        tone = Tone::Warning;
+    } else if (!app.last_ble.message.empty()) {
+        const auto &last = app.last_ble;
+        line = L"Last test: " + widen(last.message);
+        tone = !last.ble_ok ? Tone::Error : last.usb_expected && !last.usb_ok ? Tone::Warning : Tone::Success;
+    }
+    const int top = kBleTop, right = kWidth-kMargin;
+    {
+        G::Graphics g(dc);
+        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+        panel(g, area(kMargin, top, right, top+70));
+        round_rect(g, area(kMargin+20, top+15, kMargin+60, top+55), S(12), mix(p.card, p.accent, .12f));
+        icon(g, Icon::Bluetooth, S(kMargin+28), S(top+23), S(24), p.accent);
+    }
+    text(dc, app.mid, p.text, L"Bluetooth link test", area(kMargin+74, top+9, right-210, top+34), left_text);
+    text(dc, app.small, p.ink(tone), line, area(kMargin+74, top+34, right-210, top+58), left_text);
+}
+
 void paint_activity(HDC dc) {
     const auto &p = colors();
     const int left = kMargin+20, right = kWidth-kMargin-20, top = kLogTop;
@@ -575,6 +609,7 @@ void paint(HDC target, const RECT &client, const RECT &dirty) {
         paint_header(dc);
         paint_card(dc, 0, keyboard_card());
         paint_card(dc, 1, radio_card());
+        paint_bluetooth(dc);
     }
     if (dirty.bottom >= S(kLogTop)) paint_activity(dc);
 
@@ -663,7 +698,8 @@ void draw_button(const DRAWITEMSTRUCT *di) {
                 if (selected || hot) round_rect(g, inner, S(9), selected ? p.card : mix(p.track, p.card, .55f));
                 if (selected) ink = p.accent;
             } else {
-                symbol = id == ID_RESCAN ? Icon::Rescan : Icon::Help;
+                symbol = id == ID_RESCAN ? Icon::Rescan : id == ID_BLE ? Icon::Activity : Icon::Help;
+                if (id == ID_BLE && !disabled) ink = p.accent;
                 round_rect(g, inner, S(9), pressed ? p.track : hot ? p.inset : p.card, hot ? p.accent : p.border);
                 if (hot) ink = p.accent;
             }
@@ -710,6 +746,7 @@ void layout_children() {
     place(app.help, area(kThemeX-115, 15, kThemeX-35, 51));
     place(app.light_mode, area(kThemeX+3, 17, kThemeX+84, 49));
     place(app.dark_mode, area(kThemeX+84, 17, kThemeX+165, 49));
+    place(app.ble, area(kWidth-kMargin-200, kBleTop+14, kWidth-kMargin-19, kBleTop+56));
     place(app.log, area(kMargin+20, kLogTop+53, kWidth-kMargin-20, kLogBottom-8));
     SendMessageW(app.log, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(0, S(4)));
     update_log_scrollbar();
@@ -719,9 +756,10 @@ void refresh() {
     EnableWindow(app.flash_kb, keyboard_flash_ready());
     EnableWindow(app.flash_radio, radio_flash_ready());
     EnableWindow(app.keep, !busy() || app.job == JOB_PROBE);
-    EnableWindow(app.rescan, !flashing());
+    EnableWindow(app.rescan, !flashing() && app.job != JOB_BLE);
+    EnableWindow(app.ble, !busy() && !app.dfu.count && app.kb.count <= 1);
     InvalidateRect(app.window, nullptr, FALSE);
-    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan}) InvalidateRect(w, nullptr, FALSE);
+    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble}) InvalidateRect(w, nullptr, FALSE);
 }
 
 void append_log(const std::wstring &line) {
@@ -752,6 +790,7 @@ struct Worker {
     HWND window;
     std::wstring path;
     bool read_radio = false, keep_settings = true;
+    std::string usb_radio;
     HidPort hid;
     DfuPort dfu;
 };
@@ -789,7 +828,27 @@ int worker_control(void *ctx, uint8_t type, uint8_t request, uint16_t value, uin
 DWORD WINAPI worker_main(void *param) {
     Worker *w = static_cast<Worker *>(param);
     k1_hid_io hid_io = {w, worker_write, worker_read, worker_sleep, worker_now, worker_log, worker_radio_progress};
-    if (w->job == JOB_PROBE) {
+    if (w->job == JOB_BLE) {
+        bool usb = !w->path.empty();
+        k1_bridge bridge, *observer = nullptr;
+        if (usb) {
+            std::string error;
+            k1_probe probe = {};
+            k1_bridge_init(&bridge, &hid_io);
+            if (w->hid.open(w->path, error) && k1_bridge_probe(&bridge, false, &probe) == K1_OK &&
+                probe.transport == K1_TRANSPORT_BT && probe.usb_power && probe.diag_protocol == 2 && !probe.updating) {
+                observer = &bridge;
+            } else {
+                if (!error.empty()) logger.write(K1_LOG_DETAIL, error);
+                if (bridge.error[0]) logger.write(K1_LOG_DETAIL, bridge.error);
+                logger.write(K1_LOG_INFO, "USB check unavailable. Use BT mode with a data cable and maintenance protocol 2.");
+            }
+        }
+        auto *result = new BluetoothResult(test_bluetooth(w->window, hid_io, usb, observer, w->usb_radio));
+        w->hid.close();
+        logger.write(K1_LOG_INFO, "Link test: " + result->message);
+        if (!PostMessageW(w->window, WM_APP_BLE_DONE, 0, (LPARAM)result)) delete result;
+    } else if (w->job == JOB_PROBE) {
         auto *result = new ProbeResult();
         result->path = w->path;
         std::string error;
@@ -844,6 +903,7 @@ void start_job(Job job, bool read_radio = false) {
     w->window = app.window;
     w->path = app.kb.raw_path;
     w->read_radio = read_radio;
+    if (job == JOB_BLE && app.radio == Radio::Known) w->usb_radio = app.radio_version;
     w->keep_settings = app.keep_settings;
     app.job = job;
     HANDLE thread = CreateThread(nullptr, 0, worker_main, w, 0, nullptr);
@@ -1078,6 +1138,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.keep = make_button(hwnd, ID_KEEP, L"Keep settings");
             app.flash_kb = make_button(hwnd, ID_FLASH_KB, L"Flash keyboard");
             app.flash_radio = make_button(hwnd, ID_FLASH_RADIO, L"Flash radio");
+            app.ble = make_button(hwnd, ID_BLE, L"Test Bluetooth");
             app.log = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                                       0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_LOG, GetModuleHandleW(nullptr), nullptr);
             apply_theme();
@@ -1114,6 +1175,18 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_APP_PROGRESS:
             on_progress((int)wp, (uint32_t)((uint64_t)lp >> 32), (uint32_t)lp);
             return 0;
+        case WM_K1_OPEN_BLE:
+            if (app.job != JOB_BLE || app.preview || !lp) return E_ACCESSDENIED;
+            return open_ble_on_ui(lp);
+        case WM_APP_BLE_DONE: {
+            auto *result = reinterpret_cast<BluetoothResult *>(lp);
+            app.last_ble = *result;
+            delete result;
+            app.job = JOB_NONE;
+            if (app.close_after_test) DestroyWindow(hwnd);
+            else { refresh(); scan(); }
+            return 0;
+        }
         case WM_APP_PROBE:
             on_probe(reinterpret_cast<ProbeResult *>(lp));
             return 0;
@@ -1122,6 +1195,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wp)) {
+                case ID_BLE:
+                    if (!app.preview && !busy() && !app.dfu.count && app.kb.count <= 1) {
+                        app.last_ble = {};
+                        start_job(JOB_BLE);
+                    }
+                    break;
                 case ID_LIGHT: select_theme(false); break;
                 case ID_DARK: select_theme(true); break;
                 case ID_FLASH_KB: flash_keyboard(); break;
@@ -1162,6 +1241,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_CLOSE:
+            if (app.job == JOB_BLE && !app.preview) {
+                app.close_after_test = true;
+                refresh();
+                return 0;
+            }
             if (flashing()) {
                 dialogs::busy_notice();
                 return 0;
@@ -1237,6 +1321,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
             DispatchMessageW(&msg);
         }
     }
+    close_ble_ui();
     DeleteObject(app.card_brush);
     G::GdiplusShutdown(gdiplus);
     if (single) CloseHandle(single);
