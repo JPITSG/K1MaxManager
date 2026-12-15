@@ -54,7 +54,26 @@ void preview_state(const std::wstring &command_line) {
         app.dfu.count = 1;
         append_log(L"21:15:40  STM32 bootloader detected; WinUSB driver not bound");
     }
-    if (state == L"rgbon" || state == L"rgboff" || state == L"rgbwait" || state == L"rgbfail") {
+    if (state == L"stage" || state == L"paused" || state == L"verified") {
+        app.action = BluetoothAction::Stage;
+        append_log(L"21:15:40  STM32: signature accepted. 0 of " + std::to_wstring(K1_BUNDLE_RADIO_SIZE) + L" bytes already verified.");
+        if (state == L"stage") {
+            app.job = JOB_BLE;
+            app.stage_note = L"Only the reserved test area is used. No installation or reboot.";
+            app.stage_tone = Tone::Info;
+            set_status(L"Received 55,296 / " + grouped(K1_BUNDLE_RADIO_SIZE) + L" bytes", Tone::Info, 549);
+        } else if (state == L"paused") {
+            app.resume_stage = true;
+            app.stage_note = L"Paused. Resume to continue from verified flash.";
+            app.stage_tone = Tone::Warning;
+            set_status(L"Transfer paused", Tone::Warning, 549);
+        } else {
+            app.stage_note = L"Staged image verified. No firmware installed.";
+            app.stage_tone = Tone::Success;
+            set_status(L"Signature and SHA-256 verified", Tone::Success, 1000);
+            append_log(L"21:20:49  Stage test: " + app.stage_note);
+        }
+    } else if (state == L"rgbon" || state == L"rgboff" || state == L"rgbwait" || state == L"rgbfail") {
         bool on = state != L"rgboff";
         app.action = on ? BluetoothAction::On : BluetoothAction::Off;
         append_log(L"21:15:40  BLE: K1 Max ANSI RGB, radio " + widen(K1_BUNDLE_RADIO_VERSION) + L".");
@@ -126,6 +145,7 @@ bool check_preview() {
         if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
         for (HWND button : {app.ble, app.rgb_on, app.rgb_off})
             if (!!IsWindowEnabled(button) != (!busy() && !app.dfu.count && app.kb.count <= 1)) return false;
+        if (!!IsWindowEnabled(app.stage_button) != (staging() || bluetooth_ready())) return false;
         if ((flashing() || job == JOB_BLE) && (IsWindowEnabled(app.keep) || IsWindowEnabled(app.rescan) ||
                            IsWindowEnabled(app.flash_kb) || IsWindowEnabled(app.flash_radio))) return false;
     }

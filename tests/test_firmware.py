@@ -57,13 +57,25 @@ class FirmwareTests(unittest.TestCase):
         if not (qmk / "quantum/keycodes.h").exists():
             self.skipTest("Run setup for the pinned QMK protocol definitions")
         runtime = APP.parent / "runtime"
-        self.compile_run([ROOT / "tests" / test, *[runtime / (name + ".c") for name in modules]],
+        stage = [APP / "stage.c", ROOT / "tests/indicator_support/stage_boundary.c"] if "lkbt51" in modules else []
+        self.compile_run([ROOT / "tests" / test, *stage, *[runtime / (name + ".c") for name in modules]],
                          [ROOT / "tests/indicator_support", runtime, APP, APP.parent, qmk / "quantum",
                           qmk / "tmk_core/protocol", qmk / "tmk_core/common"],
                          ["-DK1_VENDOR_TEST", "-DMCU_STM32", "-DLK_WIRELESS_ENABLE", "-DRGB_MATRIX_ENABLE",
                           "-DNKRO_ENABLE", "-DWIRELESS_NKRO_ENABLE", "-DRAW_ENABLE",
                           "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                           "-Wno-unused-parameter", "-Wno-missing-field-initializers", "-Wno-comment", *extra], scenarios)
+
+    def test_staging(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import patch_radio
+        image = ROOT / "dist" / patch_radio.OUTPUT_NAME
+        if not image.exists():
+            self.skipTest("Build the radio to exercise the signed staging transfer")
+        core = ROOT / "updater/core"
+        self.compile_run([ROOT / "tests/stage.c", APP / "stage.c", core / "k1_stage.c", core / "k1_image.c"],
+                         [core, APP], scenarios=((str(image),),))
 
     def test_wireless_regressions(self):
         self.vendor_test("wireless.c", ["wireless", "report_buffer"])
@@ -105,7 +117,7 @@ class FirmwareTests(unittest.TestCase):
     def test_battery_regressions(self):
         self.vendor_test("battery.c", ["battery"],
                          ["-DHAL_USE_RTC=1"],
-                         scenarios=(("empty",), ("critical",), ("trim",), ("missing",), ("startup",), ("pacing",), ("resume",)))
+                         scenarios=(("empty",), ("fresh",), ("critical",), ("trim",), ("missing",), ("startup",), ("pacing",), ("resume",)))
 
     def test_rgb_renderer_regressions(self):
         rgb = ROOT / ".deps/qmk/quantum/rgb_matrix"

@@ -59,6 +59,8 @@ static uint8_t  bat_state;
 static uint8_t  power_on_sample = 0;
 static bool     voltage_sample_pending;
 static uint32_t sample_timer;
+static uint32_t voltage_time;
+static bool voltage_known;
 static uint32_t stopped_query_age, stopped_sample_age;
 #if HAL_USE_RTC
 static RTCDateTime stopped_at;
@@ -84,6 +86,7 @@ static void battery_init_pins(void) {
 
 void battery_init(void) {
     bat_state = BAT_NOT_CHARGING;
+    voltage_known = false;
     voltage_sample_pending = false;
     /* Boot starts overdue. A STOP resume preserves the schedule instead. */
     sample_timer = bat_monitor_timer_buffer = timer_read32() - VOLTAGE_MEASURE_INTERVAL - 1;
@@ -124,6 +127,8 @@ void battery_resume(void) {
     }
 #endif
     uint32_t now = timer_read32();
+    if (slept > VOLTAGE_MEASURE_INTERVAL) voltage_known = false;
+    else voltage_time -= slept;
     bat_monitor_timer_buffer = now - capped_age(stopped_query_age + slept);
     sample_timer = now - capped_age(stopped_sample_age + slept);
     /* Do not discard an unread sample or restart the startup counters. */
@@ -171,7 +176,13 @@ __attribute__((weak)) void battery_calculate_voltage(bool vol_src_bt, uint16_t v
 
 void battery_set_voltage(uint16_t value) {
     voltage = value;
+    voltage_time = timer_read32();
+    voltage_known = true;
     voltage_sample_pending = true;
+}
+
+bool battery_voltage_recent(void) {
+    return voltage_known && timer_elapsed32(voltage_time) <= 5 * VOLTAGE_MEASURE_INTERVAL;
 }
 
 uint16_t battery_get_voltage(void) {

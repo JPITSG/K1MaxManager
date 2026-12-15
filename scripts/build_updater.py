@@ -16,12 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import manage  # noqa: E402
 import patch_radio  # noqa: E402
+import phase3_ticket  # noqa: E402
 
 UPDATER = ROOT / "updater"
 BUILD = ROOT / "build/updater"
 EXE_NAME = "K1MaxUpdater.exe"
 KEYBOARD_JSON = ROOT / "firmware/k1max_ansi_rgb/keyboard.json"
-CORE_SOURCES = ("k1_image.c", "k1_dfuse.c", "k1_bridge.c", "k1_ble.c")
+CORE_SOURCES = ("k1_image.c", "k1_dfuse.c", "k1_bridge.c", "k1_ble.c", "k1_stage.c")
 WIN_SOURCES = ("main.cpp", "device.cpp", "bluetooth.cpp")
 LIBRARIES = ("setupapi", "hid", "gdiplus", "comctl32", "uxtheme", "shell32", "ole32", "runtimeobject", "bcrypt", "gdi32", "user32")
 # Single-digit minor/patch: QMK's USB bcdDevice and the radio's five-byte field.
@@ -82,6 +83,7 @@ def bundled_images():
     if sha256(radio) != patch_radio.OUTPUT_SHA256:
         raise RuntimeError("dist radio image is not the reviewed build; run scripts/patch_radio.py")
     patch_radio.validate_image(radio)
+    phase3_ticket.validate(radio, phase3_ticket.PUBLIC_HEADER.read_text())
     rversion = radio_version()
     for offset in patch_radio.VERSION_OFFSETS:
         if radio[offset:offset + 5] != rversion.encode():

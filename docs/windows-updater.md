@@ -13,9 +13,13 @@ The keyboard and radio cards show installed and bundled versions side by side. E
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
+## Wireless staging test
+
+Install **keyboard 0.0.3** and **radio 0.3.0** via USB first. Select this PC’s BT slot. **Stage image** transfers a signed copy of radio 0.3.0 into reserved keyboard flash and checks it without installing or rebooting. **Pause transfer** and **Resume test** exercise recovery from verified pages. See the [Phase 3 test instructions and limits](wireless-staging.md).
+
 ## Bluetooth RGB
 
-Install both embedded images once using the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Confirm the installed versions are **keyboard 0.0.2** and **radio 0.2.9**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
+Install both embedded images once using the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Confirm the installed versions are **keyboard 0.0.3** and **radio 0.3.0**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
 Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. Repeating On renews the lighting timeout. Repeating Off leaves the base lighting disabled. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 
@@ -69,10 +73,10 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait` and `rgbfail`.
+On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused` and `verified`.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 
 ## Verification status
 
-The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The new RGB controls still need a Windows hardware test. Display scaling and both flash operations still need separate checks on this revision. The radio protocol itself is the one previously verified with the C# updater.
+The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user confirmed Phase 2 RGB controls on the previous pair. Wireless staging still needs a Windows hardware test. Display scaling and both flash operations still need separate checks on this revision. The radio protocol itself is the one previously verified with the C# updater.

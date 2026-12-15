@@ -23,8 +23,8 @@ using namespace ui;
 
 namespace {
 
-enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON };
+enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE };
 enum { TIMER_SCAN = 1 };
 enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
@@ -164,6 +164,11 @@ struct App {
     HWND ble = nullptr, rgb_off = nullptr, rgb_on = nullptr;
     BluetoothAction action = BluetoothAction::Test;
     BluetoothResult last_ble;
+    HWND stage_button = nullptr;
+    volatile LONG pause_stage = 0;
+    bool stage_dialog = false, resume_stage = false, stage_receiving = false;
+    std::wstring stage_note;
+    Tone stage_tone = Tone::Quiet;
     bool close_after_ble = false;
     UINT dpi = 96;
     bool dark_mode_on = false;
@@ -197,6 +202,7 @@ const Palette &colors() { return app.dark_mode_on ? dark : light; }
 int S(int value) { return MulDiv(value, (int)app.dpi, 96); }
 
 bool busy() { return app.job != JOB_NONE; }
+bool staging() { return app.job == JOB_BLE && app.action == BluetoothAction::Stage; }
 bool flashing() { return app.job == JOB_KEYBOARD || app.job == JOB_RADIO; }
 
 std::string keyboard_version() {
@@ -409,10 +415,10 @@ int text_width(HDC dc, HFONT font, const std::wstring &s) {
 
 /* ---- Layout (logical pixels at 96 DPI, scaled by S) -------------------------- */
 
-constexpr int kWidth = 940, kHeight = 738, kMargin = 28, kGap = 20, kToolbar = 66;
+constexpr int kWidth = 940, kHeight = 802, kMargin = 28, kGap = 20, kToolbar = 66;
 constexpr int kCardTop = 142, kCardHeight = 350, kCardWidth = (kWidth - kMargin * 2 - kGap) / 2;
 constexpr int kBleTop = kCardTop + kCardHeight + 16;
-constexpr int kLogTop = kBleTop + 86, kLogBottom = kHeight - 20;
+constexpr int kLogTop = kBleTop + 150, kLogBottom = kHeight - 20;
 constexpr int kThemeX = kWidth - kMargin - 168;
 constexpr UINT left_text = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
 constexpr UINT right_text = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
@@ -532,7 +538,8 @@ void paint_bluetooth(HDC dc) {
     std::wstring line = L"Select the BT slot paired to this PC. RGB works without USB.";
     Tone tone = Tone::Quiet;
     if (app.job == JOB_BLE) {
-        if (app.close_after_ble) line = L"Finishing the Bluetooth request before closing…";
+        if (staging()) line = L"Transferring over Bluetooth. Keep this BT slot selected.";
+        else if (app.close_after_ble) line = L"Finishing the Bluetooth request before closing…";
         else if (app.action == BluetoothAction::Test) line = L"Testing the link… Keep the keyboard connected.";
         else line = app.action == BluetoothAction::On ? L"Turning RGB on…" : L"Turning RGB off…";
         tone = Tone::Info;
@@ -547,16 +554,25 @@ void paint_bluetooth(HDC dc) {
         tone = !last.ble_ok ? Tone::Error : last.usb_expected && !last.usb_ok ? Tone::Warning : Tone::Success;
     } else if (app.kb.count == 1 && (keyboard_version() != K1_BUNDLE_KB_VERSION ||
                (app.radio == Radio::Known && app.radio_version != K1_BUNDLE_RADIO_VERSION))) {
-        line = L"Install keyboard 0.0.2 and radio 0.2.9 for Bluetooth RGB.";
+        line = L"Update both chips via USB for the staging test.";
     }
     const int top = kBleTop, right = kWidth-kMargin;
     {
         G::Graphics g(dc);
         g.SetSmoothingMode(G::SmoothingModeAntiAlias);
-        panel(g, area(kMargin, top, right, top+70));
+        panel(g, area(kMargin, top, right, top+134));
+        G::Pen rule(gdip(p.border));
+        g.DrawLine(&rule, S(kMargin+20), S(top+67), S(right-20), S(top+67));
+        round_rect(g, area(kMargin+20, top+80, kMargin+60, top+120), S(12), mix(p.card, p.violet, .12f));
+        icon(g, Icon::Upload, S(kMargin+29), S(top+89), S(22), p.violet);
         round_rect(g, area(kMargin+20, top+15, kMargin+60, top+55), S(12), mix(p.card, p.accent, .12f));
         icon(g, Icon::Bluetooth, S(kMargin+28), S(top+23), S(24), p.accent);
     }
+    std::wstring note = app.stage_note.empty()
+        ? L"Send radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" (" + grouped(K1_BUNDLE_RADIO_SIZE) + L" bytes) to keyboard storage without installing it."
+        : app.stage_note;
+    text(dc, app.mid, p.text, L"Wireless staging test", area(kMargin+74, top+74, right-210, top+99), left_text);
+    text(dc, app.small, p.ink(app.stage_tone), note, area(kMargin+74, top+99, right-210, top+122), left_text);
     text(dc, app.mid, p.text, L"Bluetooth", area(kMargin+74, top+9, right-404, top+34), left_text);
     text(dc, app.small, p.ink(tone), line, area(kMargin+74, top+34, right-404, top+58), left_text);
 }
@@ -661,7 +677,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
     UINT id = di->CtlID;
     bool theme = id == ID_LIGHT || id == ID_DARK;
     bool selected = theme && ((id == ID_DARK) == app.dark_mode_on);
-    bool primary = id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
+    bool primary = id == ID_STAGE || id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
     bool disabled = di->itemState & ODS_DISABLED, pressed = di->itemState & ODS_SELECTED;
     bool hot = !disabled && GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0;
     bool focus = (di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT);
@@ -694,7 +710,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
             box.left = S(48);
             if (hot) ink = p.accent;
         } else {
-            Icon symbol = Icon::Upload;
+            Icon symbol = (id == ID_STAGE && staging()) ? Icon::Clock : Icon::Upload;
             if (primary) {
                 COLORREF fill = disabled ? p.track : pressed ? p.down : hot ? p.hot : p.action;
                 round_rect(g, inner, S(10), fill);
@@ -759,6 +775,7 @@ void layout_children() {
     place(app.ble, area(right-370, kBleTop+14, right-226, kBleTop+56));
     place(app.rgb_off, area(right-216, kBleTop+14, right-112, kBleTop+56));
     place(app.rgb_on, area(right-104, kBleTop+14, right, kBleTop+56));
+    place(app.stage_button, area(right-181, kBleTop+79, right, kBleTop+121));
     place(app.log, area(kMargin+20, kLogTop+53, kWidth-kMargin-20, kLogBottom-8));
     SendMessageW(app.log, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(0, S(4)));
     update_log_scrollbar();
@@ -771,9 +788,11 @@ void refresh() {
     EnableWindow(app.flash_radio, radio_flash_ready());
     EnableWindow(app.keep, !busy() || app.job == JOB_PROBE);
     EnableWindow(app.rescan, !flashing() && app.job != JOB_BLE);
+    SetWindowTextW(app.stage_button, staging() ? L"Pause transfer" : app.resume_stage ? L"Resume test" : L"Stage image");
+    EnableWindow(app.stage_button, staging() ? !app.pause_stage : app.bundle.ok && bluetooth_ready());
     for (HWND w : {app.ble, app.rgb_off, app.rgb_on}) EnableWindow(w, bluetooth_ready());
     InvalidateRect(app.window, nullptr, FALSE);
-    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on}) InvalidateRect(w, nullptr, FALSE);
+    for (HWND w : {app.flash_kb, app.flash_radio, app.keep, app.rescan, app.ble, app.rgb_off, app.rgb_on, app.stage_button}) InvalidateRect(w, nullptr, FALSE);
 }
 
 void append_log(const std::wstring &line) {
@@ -840,6 +859,11 @@ int worker_control(void *ctx, uint8_t type, uint8_t request, uint16_t value, uin
     return static_cast<Worker *>(ctx)->dfu.control(type, request, value, index, data, length);
 }
 
+bool stage_pause_requested(void *) { return InterlockedCompareExchange(&app.pause_stage, 0, 0) != 0; }
+void stage_progress(void *ctx, uint32_t done, uint32_t total) {
+    PostMessageW(static_cast<Worker *>(ctx)->window, WM_APP_STAGE_PROGRESS, done, total);
+}
+
 DWORD WINAPI worker_main(void *param) {
     Worker *w = static_cast<Worker *>(param);
     k1_hid_io hid_io = {w, worker_write, worker_read, worker_sleep, worker_now, worker_log, worker_radio_progress};
@@ -859,9 +883,12 @@ DWORD WINAPI worker_main(void *param) {
                 logger.write(K1_LOG_INFO, "USB check unavailable. Use BT mode with a data cable and maintenance protocol 2.");
             }
         }
-        auto *result = new BluetoothResult(run_bluetooth(w->window, w->action, hid_io, usb, observer, w->usb_radio));
+        k1_stage_job stage = {app.bundle.radio, app.bundle.radio_size, w, stage_pause_requested, stage_progress};
+        auto *result = new BluetoothResult(run_bluetooth(w->window, w->action, hid_io, usb, observer, w->usb_radio, &stage));
         w->hid.close();
-        logger.write(K1_LOG_INFO, (w->action == BluetoothAction::Test ? "Link test: " : "RGB: ") + result->message);
+        const char *label = w->action == BluetoothAction::Test ? "Link test: " :
+                            w->action == BluetoothAction::Stage ? "Stage test: " : "RGB: ";
+        logger.write(K1_LOG_INFO, label + result->message);
         if (!PostMessageW(w->window, WM_APP_BLE_DONE, 0, (LPARAM)result)) delete result;
     } else if (w->job == JOB_PROBE) {
         auto *result = new ProbeResult();
@@ -936,7 +963,7 @@ void start_job(Job job, bool read_radio = false) {
 /* ---- Device polling ---------------------------------------------------------- */
 
 void scan() {
-    if (app.preview || busy()) return;
+    if (app.preview || busy() || app.stage_dialog) return;
     KeyboardScan kb;
     DfuScan dfu;
     scan_keyboard(kb);
@@ -1044,6 +1071,29 @@ void on_progress(int stage, uint32_t done, uint32_t total) {
 
 void theme_caption(HWND hwnd);
 #include "dialogs.inc"
+
+void stage_action() {
+    if (app.preview) return;
+    if (staging()) {
+        InterlockedExchange(&app.pause_stage, 1);
+        app.stage_note = L"Pausing after the current Bluetooth operation…";
+        refresh();
+        return;
+    }
+    if (!bluetooth_ready() || !app.bundle.ok || app.stage_dialog) return;
+    app.stage_dialog = true;
+    bool accepted = dialogs::confirm_stage();
+    app.stage_dialog = false;
+    if (!accepted || !bluetooth_ready()) return;
+    InterlockedExchange(&app.pause_stage, 0);
+    app.action = BluetoothAction::Stage;
+    app.last_ble = {};
+    app.stage_tone = Tone::Info;
+    app.stage_receiving = false;
+    app.stage_note = L"Checking the paired keyboard and signed test image…";
+    set_status(L"Starting staging test", Tone::Info, 0);
+    start_job(JOB_BLE);
+}
 
 void flash_keyboard() {
     if (!keyboard_flash_ready() || !dialogs::confirm_keyboard() || app.preview) return;
@@ -1157,6 +1207,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.ble = make_button(hwnd, ID_BLE, L"Test Bluetooth");
             app.rgb_off = make_button(hwnd, ID_RGB_OFF, L"RGB off");
             app.rgb_on = make_button(hwnd, ID_RGB_ON, L"RGB on");
+            app.stage_button = make_button(hwnd, ID_STAGE, L"Stage image");
             app.log = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                                       0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_LOG, GetModuleHandleW(nullptr), nullptr);
             apply_theme();
@@ -1196,9 +1247,29 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_K1_OPEN_BLE:
             if (app.job != JOB_BLE || app.preview || !lp) return E_ACCESSDENIED;
             return open_ble_on_ui(lp);
+        case WM_APP_STAGE_PROGRESS:
+            if (staging() && lp > 0 && wp <= (WPARAM)lp) {
+                std::wstring label = wp == (WPARAM)lp ? L"Verifying from keyboard storage" :
+                    L"Received " + grouped(wp) + L" / " + grouped(lp) + L" bytes";
+                set_status(label, Tone::Info, (int)(wp*990/lp));
+                if (!app.pause_stage && !app.stage_receiving) {
+                    app.stage_receiving = true;
+                    app.stage_note = L"Only the reserved test area is used. No installation or reboot.";
+                    refresh();
+                }
+            }
+            return 0;
         case WM_APP_BLE_DONE: {
             auto *result = reinterpret_cast<BluetoothResult *>(lp);
-            app.last_ble = *result;
+            if (staging()) {
+                app.stage_note = widen(result->message);
+                bool paused = app.pause_stage && result->message.find("Paused.") == 0;
+                app.resume_stage = !result->ble_ok && (paused || app.stage_receiving);
+                app.stage_tone = result->ble_ok ? Tone::Success : paused ? Tone::Warning : Tone::Error;
+                set_status(result->ble_ok ? L"Signature and SHA-256 verified" :
+                           paused ? L"Transfer paused" : L"Staging incomplete",
+                           app.stage_tone, result->ble_ok ? 1000 : app.permille);
+            } else app.last_ble = *result;
             delete result;
             app.job = JOB_NONE;
             if (app.close_after_ble) DestroyWindow(hwnd);
@@ -1213,6 +1284,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wp)) {
+                case ID_STAGE: stage_action(); break;
                 case ID_RGB_OFF:
                 case ID_RGB_ON:
                 case ID_BLE:
@@ -1264,6 +1336,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_CLOSE:
             if (app.job == JOB_BLE && !app.preview) {
+                if (staging()) stage_action();
                 app.close_after_ble = true;
                 refresh();
                 return 0;

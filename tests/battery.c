@@ -47,7 +47,18 @@ static void sample(uint16_t value) { battery_set_voltage(value); poll(); }
 int main(int argc, char **argv) {
     assert(argc==2);
     battery_init();
-    if (!strcmp(argv[1],"empty")) {
+    if (!strcmp(argv[1],"fresh")) {
+        assert(!battery_voltage_recent());
+        now=UINT32_MAX-100;
+        battery_set_voltage(4010);
+        now+=3000;
+        assert(battery_voltage_recent());
+        now+=15000;
+        assert(!battery_voltage_recent());
+        battery_set_voltage(3850);
+        sleep_ms(4000);
+        assert(!battery_voltage_recent());
+    } else if (!strcmp(argv[1],"empty")) {
         for (unsigned dip=0; dip<30; ++dip) {
             sample(3490);
             sample(3550);

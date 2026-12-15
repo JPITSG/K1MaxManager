@@ -26,6 +26,15 @@ typedef struct {
     const char *error;
 } k1_ble_result;
 
+typedef struct {
+    const uint8_t *image;
+    size_t size;
+    void *ctx;
+    bool (*pause)(void *ctx);
+    void (*progress)(void *ctx, uint32_t done, uint32_t total);
+} k1_stage_job;
+
+const char *k1_ble_stage(const k1_ble_io *io, const char *version, const uint8_t nonce[4], const k1_stage_job *job);
 bool k1_ble_identity(const uint8_t *pnp, size_t pnp_size, const uint8_t *model, size_t model_size,
                      const uint8_t *revision, size_t revision_size);
 // Returns NULL only for a matching STM32 acknowledgement.

@@ -11,7 +11,7 @@ bool k1_ble_identity(const uint8_t *pnp, size_t pnp_size, const uint8_t *model, 
     while (model_size && model[model_size-1] == 0) --model_size;
     return pnp_size == 7 && !memcmp(pnp, expected_id, sizeof(expected_id)) &&
            model_size == sizeof(expected_model)-1 && !memcmp(model, expected_model, model_size) &&
-           revision_size == 5 && (!memcmp(revision, "0.2.9", 5) || !memcmp(revision, "0.2.8", 5) ||
+           revision_size == 5 && (!memcmp(revision, "0.3.0", 5) || !memcmp(revision, "0.2.9", 5) || !memcmp(revision, "0.2.8", 5) ||
                                   !memcmp(revision, "0.2.7", 5) ||
                                   !memcmp(revision, "0.2.2", 5));
 }
@@ -148,7 +148,7 @@ k1_ble_result k1_ble_test(const k1_ble_io *io, const uint8_t nonce[K1_BLE_NONCE]
 // An ATT write or an echo from the radio is insufficient. Only a keyboard
 // result with the exact target and fresh request ID can confirm this press.
 const char *k1_ble_set_rgb(const k1_ble_io *io, const char *version, bool on, const uint8_t nonce[4]) {
-    if (strcmp(version, "0.2.9")) return "RGB requires radio 0.2.9 and keyboard 0.0.2. Update both via USB.";
+    if (strcmp(version, "0.2.9") && strcmp(version, "0.3.0")) return "Update both chips over USB for Bluetooth RGB.";
     uint8_t initial[K1_BLE_SIZE], value[K1_BLE_SIZE];
     uint8_t command[K1_RGB_SIZE] = {'K', '1', 'L', (uint8_t)on};
     if (io->read(io->ctx, initial) != K1_RGB_SIZE) return "Cannot read the RGB channel. Reconnect and retry.";

@@ -240,6 +240,7 @@ struct Session {
     BluetoothAction action;
     k1_bridge *observer;
     const std::string &usb_radio;
+    const k1_stage_job *stage;
     ComPtr<G::IGattCharacteristic> mailbox;
     void log(const std::string &text) { io.log(io.ctx, K1_LOG_INFO, text.c_str()); }
 };
@@ -247,7 +248,7 @@ struct Session {
 int receive(void *ctx, uint8_t *value) {
     auto &s = *static_cast<Session *>(ctx);
     try {
-        auto bytes = read_value(s.mailbox.Get(), s.action == BluetoothAction::Test ? "Read 2B15" : "Read RGB");
+        auto bytes = read_value(s.mailbox.Get(), s.action == BluetoothAction::Test ? "Read 2B15" : "Read 2B12");
         if (bytes.size() <= K1_BLE_SIZE) memcpy(value, bytes.data(), bytes.size());
         return (int)bytes.size();
     } catch (const Failure &e) {
@@ -259,7 +260,7 @@ int receive(void *ctx, uint8_t *value) {
 bool transmit(void *ctx, const uint8_t *value, unsigned length) {
     auto &s = *static_cast<Session *>(ctx);
     try {
-        write_value(s.mailbox.Get(), value, length, s.action == BluetoothAction::Test ? "Write 2B15" : "Write RGB");
+        write_value(s.mailbox.Get(), value, length, s.action == BluetoothAction::Test ? "Write 2B15" : "Write 2B12");
         return true;
     } catch (const Failure &e) {
         s.log(e.message);
@@ -310,10 +311,12 @@ BluetoothResult run(HWND window, Session &s, bool usb_expected) {
     }
     auto chars = characteristics(control);
     bool test = s.action == BluetoothAction::Test;
-    if (!test && version != "0.2.9")
-        throw Failure{"RGB requires radio 0.2.9 and keyboard 0.0.2. Update both via USB."};
+    if (s.action == BluetoothAction::Stage && version != "0.3.0")
+        throw Failure{"Stage test requires keyboard 0.0.3 and radio 0.3.0."};
+    if (!test && version != "0.2.9" && version != "0.3.0")
+        throw Failure{"Update both chips over USB for Bluetooth RGB."};
     s.mailbox = unique_uuid<G::IGattCharacteristic>(chars, vendor(test ? 0x2B15 : 0x2B12),
-                                                   test ? "Bluetooth test value" : "RGB control value");
+                                                   test ? "Bluetooth test value" : "Bluetooth control value");
     G::GattCharacteristicProperties properties;
     check(s.mailbox->get_CharacteristicProperties(&properties), "Read Bluetooth properties");
     unsigned required = G::GattCharacteristicProperties_Read | G::GattCharacteristicProperties_WriteWithoutResponse;
@@ -327,6 +330,11 @@ BluetoothResult run(HWND window, Session &s, bool usb_expected) {
                     [](void *, unsigned ms) { Sleep(ms); },
                     [](void *ctx, int, const char *line) { static_cast<Session *>(ctx)->log(line); },
                     s.observer ? observe : nullptr};
+    if (s.action == BluetoothAction::Stage) {
+        const char *error = k1_ble_stage(&io, version.c_str(), nonce, s.stage);
+        if (error) throw Failure{error};
+        return {true, false, false, "Staged image verified. No firmware installed."};
+    }
     if (!test) {
         const bool on = s.action == BluetoothAction::On;
         const char *error = k1_ble_set_rgb(&io, version.c_str(), on, nonce);
@@ -366,12 +374,12 @@ void close_ble_ui() {
 }
 
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio) {
+                               const std::string &usb_radio, const k1_stage_job *stage) {
     BluetoothResult result;
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(hr)) return {false, usb_expected, false, "Cannot initialize Windows Bluetooth"};
     try {
-        Session session{io, action, observer, usb_radio, {}};
+        Session session{io, action, observer, usb_radio, stage, {}};
         result = run(window, session, usb_expected);
     } catch (const Failure &e) {
         result.message = e.message;

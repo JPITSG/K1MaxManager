@@ -19,6 +19,8 @@
 #include "packet.h"
 #include "transport.h"
 #include "lighting.h"
+#include "stage.h"
+#include "lpm.h"
 #include "wireless.h"
 #include "wireless_event_type.h"
 #include "battery.h"
@@ -89,6 +91,7 @@ enum {
     LKBT51_CMD_WRTE_CSTM_DATA  = 0x49,
     LKBT51_CMD_SLEEP_PROTOCOL  = 0x4C, // Custom 0.2.4 capability negotiation.
     /* DFU */
+    LKBT51_CMD_STAGE           = 0x4E, // Stage-only data and progress.
     LKBT51_CMD_RGB             = 0x4D, // Custom 0.2.9 Bluetooth RGB result.
 
     LKBT51_CMD_GET_DFU_VER      = 0x60,
@@ -191,6 +194,7 @@ static uint32_t update_activity;
 #define UPDATE_LEASE_MS 60000
 
 static void sleep_protocol_reset(void) {
+    stage_disconnect();
     ready_handshake = false;
     sleep_phase = sleep_attempts = 0;
     control_head = control_count = 0;
@@ -924,17 +928,23 @@ static void lkbt51_event_handler(uint8_t evt_type, uint8_t* data, uint8_t len, u
 }
 
 // An unsolicited A2 query with request number zero carries the pending
-// eight-byte BLE request. Accept it only as a fresh message, never from
+// BLE lighting or staging request. Accept it only as a fresh message, never from
 // cached bytes behind a retained LED, battery or connection notification.
-static void rgb_request(const uint8_t *data, uint8_t len) {
-    if (len != 11 || data[0] || data[2] || memcmp(data + 3, "K1P", 3) || data[6] > 1) return;
+static void bluetooth_request(const uint8_t *data, uint8_t len) {
+    if (len < 3 || data[0] || data[2]) return;
     if (update_maintenance || dfu_started || !ready_handshake || control_count || connect_pending ||
         wake_state != WAKE_IDLE || get_transport() != TRANSPORT_BLUETOOTH || wireless_get_state() != WT_CONNECTED)
         return;
 
-    uint8_t result[9] = {LKBT51_CMD_RGB};
-    memcpy(result + 1, data + 3, 8);
-    result[3] = k1_remote_rgb(data[6]) ? 'A' : 'N';
+    uint8_t result[9] = {data[1]};
+    if (data[1] == LKBT51_CMD_STAGE) {
+        if (len != 23 || !stage_receive(data + 3, result + 1)) return;
+        lpm_timer_reset();
+    } else {
+        if (len != 11 || memcmp(data + 3, "K1P", 3) || data[6] > 1) return;
+        memcpy(result + 1, data + 3, 8);
+        result[3] = k1_remote_rgb(data[6]) ? 'A' : 'N';
+    }
     // No queueing across host changes. If READY times out the PC retries the
     // same explicit state. This must not replace the HID report retry ID.
     lkbt51_send_frame(result, sizeof(result), false, lkbt51_next_sequence());
@@ -981,6 +991,7 @@ void lkbt51_task(void) {
             }
 
             if (evt_mask & LK_EVT_MSK_CONNECTION) {
+                stage_disconnect();
                 memset(&event, 0, sizeof(event));
                 lkbt51_send_conn_evt_ack();
                 switch (pbuf[2]) {
@@ -1049,9 +1060,10 @@ void lkbt51_task(void) {
         size_t received = expect_len + VALID_DATA_START_INDEX;
         for (size_t i = 10; i + 8 <= received; ++i) {
             if (k1_packet_valid(buf + i, received - i, 0x57)) {
-                if (buf[i + 5] == LKBT51_EVT_QUERY_RSP && buf[i + 2] == 14 && buf[i + 7] == LKBT51_CMD_RGB) {
+                if (buf[i + 5] == LKBT51_EVT_QUERY_RSP && buf[i + 2] >= 6 &&
+                    (buf[i + 7] == LKBT51_CMD_RGB || buf[i + 7] == LKBT51_CMD_STAGE)) {
                     if (i == VALID_DATA_START_INDEX + 10 && pbuf[0] == 0xAA && pbuf[1] == LK_EVT_MSK_MD)
-                        rgb_request(buf + i + 6, buf[i + 2] - 3);
+                        bluetooth_request(buf + i + 6, buf[i + 2] - 3);
                 } else {
                     lkbt51_event_handler(buf[i + 5], buf + i + 6, buf[i + 2] - 3, buf[i + 4]);
                 }

@@ -41,6 +41,23 @@ class UpdaterTests(unittest.TestCase):
             self.assertIsNone(build_updater.KEYBOARD_VERSION.match(bad))
         self.assertIsNone(build_updater.RADIO_VERSION.match("0.2.10"))
 
+    def test_signed_staging_ticket(self):
+        ticket = build_updater.phase3_ticket
+        image = ROOT / "dist" / patch_radio.OUTPUT_NAME
+        if not image.exists():
+            self.skipTest("Build the reviewed radio image first")
+        data = image.read_bytes()
+        source = ticket.PUBLIC_HEADER.read_text()
+        ticket.validate(data, source)
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            ticket.validate(data[:-1] + bytes([data[-1] ^ 1]), source)
+        for field in ("stage_signature", "page_hash"):
+            prefix, rest = source.split(field, 1)
+            position = rest.index("0x") + 2
+            changed = rest[:position] + ("1" if rest[position] == "0" else "0") + rest[position+1:]
+            with self.assertRaises(ValueError):
+                ticket.validate(data, prefix + field + changed)
+
     def test_windows_sources_compile(self):
         try:
             prefix = build_updater.find_toolchain()

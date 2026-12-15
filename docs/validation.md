@@ -1,5 +1,17 @@
 # Validation record
 
+[Phase 3 wireless staging](wireless-staging.md), 2026-12-15 — **54 test groups passed** with `SANITIZE=1`. The stage-only test uses the exact signed 99,588-byte radio payload. Simulated flash tests cover an inaccessible slot, battery refusal, tampered tickets, foreign data, corrupt pages, failed readback, duplicate packets, interruption, reset, resume and final verification. A delayed acknowledgement covering an earlier burst initially halted a valid transfer. The regression now passes with a cumulative sent-block bound. The application linker ends at `0x08020000`. The build independently verified the public test signature and page hashes. No signing secret was retained.
+
+A local combined run connected the portable sender, TC32 ATT and SPI handlers and compiled STM32 driver to simulated flash. Deliberate packet loss, a pause near 22 KB, and a session restart recovered at **21,504 verified bytes**. The completed slot matched the entire payload, and a third session reverified it. The C# reference self-test and Wine preview checks passed (26 states in both themes at 96 and 192 DPI). The Windows release showed the confirmation dialog and defaulted to Cancel under Wine. No physical device was flashed. Native Windows BLE pacing, the keyboard's actual flash capacity, programming and readback, and normal operation after the test require physical verification.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard | 0.0.3 | 105,020 | `72f5f672d2a01cbdbecb1448ed965aae2222b8f7246ad5550d9bec36ed0d8eb9` |
+| Radio | 0.3.0 | 99,588 | `194799e4447365167cc343d662296b7f74a558d69f13ce4aa9bad30cf66048fc` |
+| K1MaxUpdater.exe | 0.0.3 + 0.3.0 | 1,055,232 | `86a0dc4b75fa366b41862ee2d48b48ff2f49d4a911733f027281a837fee1196e` |
+
+Phase 2 hardware result, 2026-12-15 — The user confirmed Bluetooth RGB on/off worked as expected with keyboard 0.0.2 and radio 0.2.9. This report covers the Phase 2 feature on their keyboard. It does not cover wireless staging.
+
 [Phase 2 Bluetooth RGB](bluetooth-link.md#phase-2-on-a-keyboard), 2026-12-15 — The new pair adds encrypted on/off commands and a matching keyboard acknowledgement. **51 test groups** passed with `SANITIZE=1`. The radio interpreter exercised actual ATT dispatch, link checks, SPI publication, checksum handling, command dispatch and matching replies. Host tests exercised the STM32 driver, the complete patched QMK renderer and the updater's retry and acknowledgement checks. A local integration run connected the portable client to the radio interpreter and the compiled keyboard driver with mocked peripherals. All six commands (on, on, off, off, on, off) returned the matching result. The C# reference self-test passed. Wine checked 23 preview states in each theme at 96 and 192 DPI. No device was flashed. The new firmware pair, RF delivery, physical LEDs, idle wake and typing under load await hardware verification.
 
 | Artifact | Version | Bytes | SHA-256 |

@@ -145,10 +145,10 @@ class VendorRadioTests(unittest.TestCase):
             return cpu.read(ptr+6, cpu.read(ptr+2, 2)).to_bytes(cpu.read(ptr+2, 2), 'little')
         return b''
 
-    def rgb_reply(self, cpu, payload, corrupt=False):
+    def rgb_reply(self, cpu, payload, corrupt=False, cmd=0x4D):
         # Populate one vendor RX slot, including framing and checksum.
         # Execute the normal checksum validator, dispatcher and command hook.
-        command = b'\x4d' + payload
+        command = bytes([cmd]) + payload
         length = len(command) + 2
         spi = bytes([0xAA, 0x55, length, length ^ 255, 45]) + command
         spi += (sum(command) ^ int(corrupt)).to_bytes(2, 'little')
@@ -157,6 +157,30 @@ class VendorRadioTests(unittest.TestCase):
         cpu.ram[0x844158] = len(spi)
         self.call(cpu, 0xA48C)
         cpu.ram[0x844150] = cpu.ram[0x844158] = 0
+
+    def test_stage_transport(self):
+        cpu = self.rgb_device()
+        for packet in (bytes.fromhex('d3 01 ff ff') + bytes(range(16)),
+                       bytes.fromhex('d3 01 aa 0f') + bytes(range(0xF0, 0x100))):
+            self.assertEqual(self.rgb_att(cpu, 0x52, packet), b'')
+            spi = cpu.read(0x847F0A, 31).to_bytes(31, 'little')
+            self.assertEqual(spi[:4], bytes.fromhex('aa 57 1a e5'))
+            self.assertEqual(spi[5:29], bytes.fromhex('a2 00 4e 00') + packet)
+            self.assertEqual(sum(spi[5:29]), int.from_bytes(spi[29:], 'little'))
+            self.call(cpu, 0xE90)
+            reply = bytes.fromhex('d4 00 ab 0f 01 02 03 04')
+            self.rgb_reply(cpu, reply, cmd=0x4E)
+            self.assertEqual(self.rgb_att(cpu, 10), bytes([11]) + reply)
+        for data in (packet[:-1], packet+b'X', b'X'+packet[1:]):
+            cpu = self.rgb_device()
+            self.rgb_att(cpu, 0x52, data)
+            self.assertEqual(cpu.read(0x847F00, 64), 0)
+        for address, val in ((sleep.PHASE, 0), (0x84462C, 0), (0x8496FA, 1),
+                             (0x84527E, 0), (0x847C01, 2), (sleep.GPIO_IN, 4)):
+            cpu = self.rgb_device()
+            cpu.ram[address] = val
+            self.rgb_att(cpu, 0x52, packet)
+            self.assertEqual(cpu.read(0x847F00, 64), 0)
 
     def test_rgb_gatt_to_spi_and_back(self):
         for state in (0, 1):

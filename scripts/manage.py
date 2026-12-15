@@ -103,7 +103,7 @@ def compiler_environment(toolchain=None):
 
 def validate_binary(path):
     data = path.read_bytes()
-    if not 32768 < len(data) <= 256 * 1024 + 16:
+    if not 32768 < len(data) <= 128 * 1024 + 16:
         raise RuntimeError("Firmware does not fit the K1 Max STM32F401 flash layout")
     stack, reset = struct.unpack_from("<II", data)
     if not (0x20000000 < stack <= 0x20010000 and stack % 8 == 0):

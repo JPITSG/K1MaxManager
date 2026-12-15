@@ -8,7 +8,7 @@ constexpr UINT WM_K1_OPEN_BLE = WM_APP + 16;
 LRESULT open_ble_on_ui(LPARAM request);
 void close_ble_ui();
 
-enum class BluetoothAction { Test, Off, On };
+enum class BluetoothAction { Test, Off, On, Stage };
 
 struct BluetoothResult {
     bool ble_ok = false, usb_expected = false, usb_ok = false;
@@ -17,4 +17,4 @@ struct BluetoothResult {
 
 // Run only on explicit user requests, independently of firmware flashing.
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio);
+                               const std::string &usb_radio, const k1_stage_job *stage);

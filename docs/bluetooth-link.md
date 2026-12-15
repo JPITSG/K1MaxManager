@@ -11,13 +11,15 @@
 | 5 | Update the keyboard wirelessly | Install a verified staged image, reboot, reconnect and verify the running version. |
 | 6 | Update the radio from the keyboard | The STM32 installs a staged radio image over SPI while Bluetooth is down, then verifies activation and reconnection. |
 
-Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on a physical K1 Max with keyboard 0.0.1 and radio 0.2.8. Phase 2 is implemented and awaiting hardware verification. Phases 3–6 are planned.
+Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on a physical K1 Max with keyboard 0.0.1 and radio 0.2.8. The user confirmed Phase 2 on the 0.0.2 / 0.2.9 pair. [Phase 3](wireless-staging.md) is implemented and awaiting hardware verification. Phases 4–6 are planned.
 
-The 256 KiB linker map leaves a potential 128 KiB staging sector. Later phases need to confirm the chip capacity and explicitly reserve flash. No space is reserved and no image data is transferred by the Bluetooth test.
+## Phase 3 on a keyboard
+
+Follow the [wireless staging test](wireless-staging.md#first-physical-test) with keyboard **0.0.3** and radio **0.3.0**. Staging uses a complete signed radio image and a separate reserved sector. Installation still requires USB.
 
 ## Phase 2 on a keyboard
 
-Install keyboard **0.0.2** and radio **0.2.9** over USB using the [Windows updater](windows-updater.md#bluetooth-rgb). Disconnect the cable, select the BT slot paired to Windows and confirm normal typing. Choose **RGB off** twice, then **RGB on** twice. Compare the backlight with the confirmation after each press. Repeat after the normal 60-second lighting timeout. Check that the local Fn lighting key still works, including after switching hosts. Check typing, Caps feedback, sleep and reconnect separately.
+Install the current pair (RGB first shipped with keyboard **0.0.2** and radio **0.2.9**) over USB using the [Windows updater](windows-updater.md#bluetooth-rgb). Disconnect the cable, select the BT slot paired to Windows and confirm normal typing. Choose **RGB off** twice, then **RGB on** twice. Compare the backlight with the confirmation after each press. Repeat after the normal 60-second lighting timeout. Check that the local Fn lighting key still works, including after switching hosts. Check typing, Caps feedback, sleep and reconnect separately.
 
 The control affects the base RGB effect. It preserves the mode, hue, saturation and nonzero brightness. On restores maximum brightness if the existing value is zero. Changes use QMK's runtime setters without an EEPROM write. The ordinary timeout still applies. On renews the active interval and refuses to override suspend or low-battery protection. Indications such as Caps, Fn, pairing and battery can still appear with the base effect off.
 
@@ -29,7 +31,7 @@ The encrypted eight-byte value holds ASCII `K1`, one operation byte, one target 
 
 The keyboard requires a fresh message status, valid length and checksum, a connected Bluetooth transport and a ready bridge outside maintenance. It sends `4D` with `K1A` for success or `K1N` for refusal, the same target and the same request ID. The radio accepts only a matching pending result. The app waits for an exact acknowledgement and retries the same explicit command up to four attempts when the bus is busy or a response is lost. A timeout is inconclusive. An acknowledgement confirms the QMK setting at that moment. It does not measure the LEDs or track subsequent local keypresses.
 
-The attribute table edit at `0x17AF6` gives handle 26 the [Telink encrypted read/write permission](https://wiki.telink-semi.cn/doc/an/AN-21112300-E_Telink%20B85m%20BLE%20Single%20Connection%20SDK%20Developer%20Handbook.pdf#page=145) (`0x23`), points the value at eight bytes of retained padding at `0x845840`, and registers a write callback. The experimental retention emitter uses that region for a different purpose, so it excludes the RGB hooks. The app discovers handles by UUID. This protocol permits lighting only. It accepts no firmware data or arbitrary SPI commands.
+The attribute table edit at `0x17AF6` gives handle 26 the [Telink encrypted read/write permission](https://wiki.telink-semi.cn/doc/an/AN-21112300-E_Telink%20B85m%20BLE%20Single%20Connection%20SDK%20Developer%20Handbook.pdf#page=145) (`0x23`), points the value at eight bytes of retained padding at `0x845840`, and registers a write callback. The experimental retention emitter uses that region for a different purpose, so it excludes the RGB hooks. The app discovers handles by UUID. The eight-byte RGB protocol permits lighting only. Radio 0.3.0 separately accepts fixed-length 20-byte staging packets. Neither path accepts arbitrary SPI commands.
 
 ## Phase 1 on a keyboard
 
@@ -47,7 +49,7 @@ The Bluetooth reply comes from the radio's GATT storage. It does not show that t
 
 ## Phase 1 protocol and limits
 
-The Windows app starts a test only on request. It selects a single paired, connected **Keychron K1 Max**, discovers services and characteristics without the Windows cache, and reads Device Information. The model must match, the USB-IF PnP ID must be `3434:0A10` and the radio revision must be 0.2.2, 0.2.7, 0.2.8 or 0.2.9 for the link test. These are compatibility checks, not cryptographic device authentication.
+The Windows app starts a test only on request. It selects a single paired, connected **Keychron K1 Max**, discovers services and characteristics without the Windows cache, and reads Device Information. The model must match, the USB-IF PnP ID must be `3434:0A10` and the radio revision must be 0.2.2, 0.2.7, 0.2.8, 0.2.9 or 0.3.0 for the link test. These are compatibility checks, not cryptographic device authentication.
 
 The vendor service UUID is `00010203-0405-0607-0809-0a0b0c0d1912`. The link test uses only `00010203-0405-0607-0809-0a0b0c0d2b15` within it. These are full 128-bit UUIDs. The app requires read, write without response and notify properties and requests encryption before accessing the 20-byte value. The [Windows GATT client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) starts the device open on the UI thread for consent. The worker bounds each asynchronous wait to ten seconds.
 

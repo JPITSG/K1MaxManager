@@ -1,6 +1,7 @@
 # Only STM32F401 / K1 Max ANSI RGB is supported by this application.
 VIA_ENABLE = yes
 LTO_ENABLE = yes
+USE_PROCESS_STACKSIZE = 0x1800
 OPT = s
 EXTRALDFLAGS += -Wl,-Map=.build/$(TARGET).map,--cref
 OPT_DEFS += -DLK_WIRELESS_ENABLE -DNO_USB_STARTUP_CHECK
@@ -10,7 +11,7 @@ OPT_DEFS += -DK1MAX_CPU_IDLE
 # The idle guard reads this backend's in-flight debounce state.
 DEBOUNCE_TYPE = sym_defer_g
 CUSTOM_MATRIX = lite
-SRC += led_map.c
+SRC += led_map.c app/stage.c runtime/stage_flash.c
 SRC += app/lighting.c app/remote_rgb.c app/hints.c app/power.c app/pairing.c app/packet.c
 SRC += app/battery_animation.c app/diagnostics.c app/log_store.c
 SRC += app/idle.c

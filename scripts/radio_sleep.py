@@ -103,6 +103,7 @@ class Code:
 # retained padding after the vendor allocation, never the retention experiment.
 RGB_VALUE = 0x845840
 RGB_CMD = 0x4D
+STAGE_CMD = 0x4E
 
 
 def emit_rgb(c):
@@ -111,10 +112,18 @@ def emit_rgb(c):
     # The ATT dispatcher has already checked encrypted read/write permission.
     c.label("rgb_write")
     c.push(0x70); c.mov(4, 0)
-    for offset, byte in ((2, 11), (3, 0), (6, 0x52), (7, 26), (8, 0),
-                         (9, ord('K')), (10, ord('1')), (11, ord('L'))):
+    for offset, byte in ((3, 0), (6, 0x52), (7, 26), (8, 0)):
+        c.load(0, 4, offset, 1); c.cmp(0, byte); c.jump("rgb_done", "ne")
+    # Handle 26 has an eight-byte read value. Its write callback consumes
+    # either eight RGB bytes or a 20-byte staging packet (ATT MTU 23).
+    c.load(0, 4, 2, 1); c.cmp(0, 23); c.jump("rgb_length", "ne")
+    c.load(0, 4, 9, 1); c.cmp(0, 0xD3); c.jump("rgb_done", "ne")
+    c.jump("write_gate")
+    c.label("rgb_length")
+    for offset, byte in ((2, 11), (9, ord('K')), (10, ord('1')), (11, ord('L'))):
         c.load(0, 4, offset, 1); c.cmp(0, byte); c.jump("rgb_done", "ne")
     c.load(0, 4, 12, 1); c.cmp(0, 1); c.jump("rgb_done", "hi")
+    c.label("write_gate")
     c.literal(3, PHASE); c.load(0, 3, size=1); c.cmp(0, 2); c.jump("rgb_done", "ne")
     c.literal(3, 0x84462C); c.load(0, 3, size=1); c.cmp(0, 5); c.jump("rgb_done", "ne")
     c.literal(3, 0x8496FA); c.load(0, 3, size=1); c.cmp(0, 0); c.jump("rgb_done", "ne")
@@ -122,6 +131,13 @@ def emit_rgb(c):
     # must retry. No wait, polling loop, new timer, or change to HID queues.
     c.literal(5, IRQ_EN); c.load(6, 5, size=1); c.imm(0, 0); c.store(0, 5, size=1)
     c.call("traffic_idle"); c.cmp(0, 0); c.jump("rgb_unlock", "eq")
+    c.load(0, 4, 2, 1); c.cmp(0, 23); c.jump("rgb_publish", "ne")
+    # Forward only to the staging receiver. Keep the last cumulative ACK
+    # readable while the STM32 processes each new block. Never enter DFU.
+    c.stack(-8); c.imm(0, 20); c.stack_store(0)
+    c.imm(0, 0); c.imm(1, STAGE_CMD); c.imm(2, 0); c.mov(3, 4); c.add(3, 9)
+    c.call(0xA214); c.stack(8); c.jump("rgb_unlock")
+    c.label("rgb_publish")
     c.literal(3, RGB_VALUE)
     for i in range(8):
         if i == 2: c.imm(0, ord('P'))
@@ -146,6 +162,13 @@ def emit_rgb(c):
         c.load(0, 3, i, 1); c.load(1, 5, i+1, 1); c.cmpreg(0, 1); c.jump("rgb_return", "ne")
     c.store(2, 3, 2, 1)
     c.label("rgb_return"); c.ret(); c.end()
+
+    c.label("stage_reply")
+    c.load(0, 5, 1, 1); c.cmp(0, 0xD4); c.jump("stage_return", "ne")
+    c.literal(3, RGB_VALUE)
+    for i in range(8):
+        c.load(0, 5, i+1, 1); c.store(0, 3, i, 1)
+    c.label("stage_return"); c.ret(); c.end()
 
 
 def build(base, *, experimental_retention=False):
@@ -218,7 +241,10 @@ def build(base, *, experimental_retention=False):
     c.push(0x70); c.mov(4, 0); c.mov(5, 2)
     if not experimental_retention:
         c.cmp(3, 9); c.jump("command_sleep", "ne")
-        c.load(6, 5, size=1); c.cmp(6, RGB_CMD); c.jump("command_vendor", "ne")
+        c.load(6, 5, size=1); c.cmp(6, STAGE_CMD); c.jump("command_rgb", "ne")
+        c.call("stage_reply"); c.jump("command_done")
+        c.label("command_rgb")
+        c.cmp(6, RGB_CMD); c.jump("command_vendor", "ne")
         c.call("rgb_reply"); c.jump("command_done")
         c.label("command_sleep")
     c.cmp(3, 6); c.jump("command_vendor", "ne")

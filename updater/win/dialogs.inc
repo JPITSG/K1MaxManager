@@ -134,7 +134,7 @@ void help() {
          L"3. Select Flash radio. Do not type, switch modes or unplug until it finishes. "
          L"Maintenance mode restarts the radio and keeps your pairings."},
         {Icon::Bluetooth, p.accent, L"Bluetooth RGB",
-         L"Install keyboard 0.0.2 and radio 0.2.9 via USB. Select this PC’s BT slot, then use RGB on or RGB off with or without the cable. "
+         L"Install both images via USB. Select this PC’s BT slot, then use RGB on or RGB off with or without the cable. "
          L"Normal idle timeout and indicators still apply. Test Bluetooth checks the link separately."},
         {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxUpdater\\logs"},
     }});
@@ -145,6 +145,15 @@ void busy_notice() {
         {Icon::Info, colors().warning, L"Wait for the update to finish",
          L"Keep the keyboard connected. Interrupting the transfer can leave the device in update mode."}
     }});
+}
+
+bool confirm_stage() {
+    return show({L"Wireless staging test", {
+        {Icon::Bluetooth, colors().accent, L"Transfer a signed test image?",
+         L"Install keyboard 0.0.3 and radio 0.3.0 first. This sends the bundled radio image over Bluetooth to reserved storage on the keyboard. It will stay there after the test."},
+        {Icon::Info, colors().warning, L"No installation or reboot",
+         L"Use at least 30% battery or connect USB power. Stay on this BT slot and avoid typing. You can pause and resume from verified pages."}
+    }, L"Stage image"});
 }
 
 bool confirm_keyboard() {
