@@ -123,7 +123,7 @@ void help() {
         {Icon::Keyboard, p.accent, L"Keyboard  ·  USB DFU",
          L"1. Unplug USB and remove the Space keycap.\n"
          L"2. Hold the reset button underneath, reconnect USB and release after 2 seconds.\n"
-         L"3. When you see DFU ready, choose whether to keep settings and select Flash keyboard. The keyboard restarts after verification.\n\n"
+         L"3. Choose Set up via USB for Bluetooth updates or Flash keyboard for wired recovery. Keep USB connected until restart.\n\n"
          L"If interrupted, enter DFU and retry. Holding Esc while connecting USB also enters DFU, but resets your settings."},
         {Icon::Info, p.accent, L"WinUSB driver  ·  One-time setup",
          L"In Device Manager, find STM32 BOOTLOADER (0483:DF11). Choose Update driver › Browse my computer › Let me pick › "
@@ -134,7 +134,7 @@ void help() {
          L"3. Select Flash radio. Do not type, switch modes or unplug until it finishes. "
          L"Maintenance mode restarts the radio and keeps your pairings."},
         {Icon::Bluetooth, p.accent, L"Wireless keyboard update",
-         L"Set up the signing key with a USB flash once. Select this PC’s BT slot and choose Update via BT. "
+         L"Set up via USB once. Select this PC’s BT slot and choose Update via BT from the same Windows account. "
          L"The keyboard restarts and reconnects. Stage test only transfers a radio copy. RGB works on battery."},
         {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxUpdater\\logs"},
     }});
@@ -165,10 +165,17 @@ bool confirm_stage() {
     }, L"Stage image"});
 }
 
-bool confirm_keyboard() {
+bool confirm_keyboard(bool setup) {
+    if (setup) return show({L"Set up wireless updates", {
+        {Icon::Keyboard, colors().accent, L"Install keyboard " + widen(K1_SETUP_VERSION) + L" for USB setup?",
+         L"This installs Slot A and enrolls a signing key for your Windows account. The private key stays on this PC. After restart, choose Update via BT for " + widen(K1_BUNDLE_KB_VERSION) + L"."},
+        {Icon::Info, colors().warning, app.keep_settings ? L"Keep settings" : L"Reset all settings",
+         app.keep_settings ? L"Keep USB connected until restart. The updater skips your VIA keymap and lighting settings."
+                           : L"This will erase your VIA keymap and lighting settings. Keep USB connected until restart."}
+    }, L"Set up via USB"});
     return show({L"Flash keyboard", {
         {Icon::Keyboard, colors().accent, L"Install keyboard firmware " + widen(K1_BUNDLE_KB_VERSION) + L"?",
-         L"This installs the recovery loader and enrolls a signing key for this Windows account. The private key stays on this PC. Keep USB connected through restart."},
+         L"This wired recovery replaces wireless enrollment. To enable updates over Bluetooth, cancel and choose Set up via USB in the wireless row."},
         {Icon::Info, colors().warning, app.keep_settings ? L"Keep settings" : L"Reset all settings",
          app.keep_settings ? L"Your VIA keymap and lighting settings will be kept. Leave USB connected until the keyboard restarts."
                            : L"This will erase your VIA keymap and lighting settings. Leave USB connected until the keyboard restarts."}

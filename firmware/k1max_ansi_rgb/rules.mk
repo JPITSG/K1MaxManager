@@ -1,5 +1,9 @@
 # Only STM32F401 / K1 Max ANSI RGB is supported by this application.
 VIA_ENABLE = yes
+# Reproduce the 0.0.5 setup release alongside the first 0.0.6 update.
+ifeq ($(K1_BUILD_SETUP),yes)
+    OPT_DEFS += -DDEVICE_VER=0x0005 -DK1_BUILD_SETUP
+endif
 LTO_ENABLE = yes
 USE_PROCESS_STACKSIZE = 0x1800
 OPT = s

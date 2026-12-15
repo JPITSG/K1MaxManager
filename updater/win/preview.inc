@@ -49,11 +49,44 @@ void preview_state(const std::wstring &command_line) {
         app.dfu.count = 1;
         app.dfu.driver_ok = true;
         app.dfu.service = L"WinUSB";
-        app.last_keyboard_version = "1.0.0";
+        app.last_keyboard_version = "0.0.4";
         append_log(L"21:15:40  STM32 bootloader detected (WinUSB)");
     } else if (state == L"driver") {
         app.dfu.count = 1;
         append_log(L"21:15:40  STM32 bootloader detected; WinUSB driver not bound");
+    }
+    if (state == L"setup") {
+        keyboard(0x0005,K1_TRANSPORT_BT);
+        app.radio = Radio::Known;
+        app.radio_version = K1_BUNDLE_RADIO_VERSION;
+        app.probe.boot_slot = 'A';
+        app.stage_note = L"USB setup complete. Select BT, then choose Update via BT.";
+        app.stage_tone = Tone::Info;
+        append_log(L"21:15:40  Keyboard firmware " + widen(K1_SETUP_VERSION) + L" installed");
+    }
+    if (state == L"ota" || state == L"reboot" || state == L"installed" || state == L"rollback") {
+        app.action = BluetoothAction::Install;
+        app.stage_tone = Tone::Info;
+        if (state == L"ota" || state == L"reboot") {
+            app.job = JOB_BLE;
+            app.pause_stage = state == L"reboot" ? 2 : 0;
+            app.stage_note = app.pause_stage ? L"Keep this BT slot selected. The keyboard will restart."
+                                             : L"Writing verified pages to Slot B. Slot A stays available.";
+            append_log(L"21:15:40  STM32: signatures accepted. 0 of " + std::to_wstring(K1_BUNDLE_BT_SIZE) + L" bytes already verified.");
+            set_status(app.pause_stage ? L"Reconnecting and checking the running version" :
+                        L"Received 38,912 / " + grouped(K1_BUNDLE_BT_SIZE) + L" bytes", Tone::Info, app.pause_stage ? 995 : 506);
+        } else if (state == L"installed") {
+            app.stage_tone = Tone::Success;
+            app.last_bt_slot = 'B';
+            app.stage_note = L"Keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" verified in Slot B.";
+            append_log(L"21:18:21  STM32: running " + widen(K1_BUNDLE_KB_VERSION) + L" in slot B.");
+            append_log(L"21:18:22  STM32: running image SHA-256 matches the bundle.");
+            set_status(L"Running version verified over Bluetooth",Tone::Success,1000);
+        } else {
+            app.stage_tone = Tone::Error;
+            app.stage_note = L"Startup failed. Slot A recovered. Save the log and use USB.";
+            set_status(L"Update unconfirmed · see Activity",Tone::Error,995);
+        }
     }
     if (state == L"stage" || state == L"paused" || state == L"verified") {
         app.action = BluetoothAction::Stage;
@@ -146,7 +179,8 @@ bool check_preview() {
         if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
         for (HWND button : {app.ble, app.rgb_on, app.rgb_off})
             if (!!IsWindowEnabled(button) != (!busy() && !app.dfu.count && app.kb.count <= 1)) return false;
-        if (!!IsWindowEnabled(app.stage_button) != (staging() || bluetooth_ready())) return false;
+        if (!!IsWindowEnabled(app.stage_button) != ((staging() && !installing()) || (bluetooth_ready() && app.last_bt_slot != 'B'))) return false;
+        if (!!IsWindowEnabled(app.install) != (keyboard_flash_ready() || (installing() && !app.pause_stage) || bluetooth_ready())) return false;
         if ((flashing() || job == JOB_BLE) && (IsWindowEnabled(app.keep) || IsWindowEnabled(app.rescan) ||
                            IsWindowEnabled(app.flash_kb) || IsWindowEnabled(app.flash_radio))) return false;
     }

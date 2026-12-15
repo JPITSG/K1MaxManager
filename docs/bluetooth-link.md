@@ -11,15 +11,19 @@
 | 5 | Update the keyboard wirelessly | Install a verified staged image, reboot, reconnect and verify the running version. |
 | 6 | Update the radio from the keyboard | The STM32 installs a staged radio image over SPI while Bluetooth is down, then verifies activation and reconnection. |
 
-Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on a physical K1 Max with keyboard 0.0.1 and radio 0.2.8. The user confirmed Phase 2 on the 0.0.2 / 0.2.9 pair and the final [Phase 3](wireless-staging.md) verification on 0.0.3 / 0.3.0. Phase 4 is ready for its first wired hardware test. Phases 5 and 6 are planned.
+Phase 1 passed [both Bluetooth runs and the USB bridge check](validation.md) on a physical K1 Max with keyboard 0.0.1 and radio 0.2.8. The user confirmed Phase 2 on the 0.0.2 / 0.2.9 pair and the final [Phase 3](wireless-staging.md) verification on 0.0.3 / 0.3.0. The user reported success with Phase 4 on 0.0.4 / 0.3.0. Phase 5 is ready for physical testing. Phase 6 is planned.
+
+## Phase 5 on a keyboard
+
+Follow the [wireless keyboard steps](wireless-keyboard.md#first-update) to enroll this Windows account using **Set up via USB** (0.0.5, Slot A), then choose **Update via BT** (0.0.6, Slot B). Keep radio 0.3.0 installed.
 
 ## Phase 4 on a keyboard
 
-Follow the [recovery loader test](recovery-loader.md#first-physical-test). Install **keyboard 0.0.4** over USB, leave radio **0.3.0** and the staged test copy alone, then check **Slot A** after restart. Interrupted updates and trial rollback are exercised in simulation. The Windows app has no wireless installation command yet.
+The [recovery loader test](recovery-loader.md#first-physical-test) checked Slot A after installing **keyboard 0.0.4** over USB with radio **0.3.0**. Interrupted updates and trial rollback were exercised in simulation.
 
 ## Phase 3 on a keyboard
 
-The [wireless staging test](wireless-staging.md#first-physical-test) first shipped with keyboard **0.0.3** and radio **0.3.0**. Staging uses a complete signed radio image and a separate reserved sector. Installation still requires USB.
+The [wireless staging test](wireless-staging.md#first-physical-test) first shipped with keyboard **0.0.3** and radio **0.3.0**. Staging uses a complete signed radio image and a separate reserved sector. The radio still requires USB for installation.
 
 ## Phase 2 on a keyboard
 

@@ -36,6 +36,13 @@ def check_vectors(data, base, size):
         raise ValueError(f"Invalid application vectors at {base:#x}")
 
 
+def check_usb_version(app, version):
+    major, minor, patch = (int(n) for n in version.split('.'))
+    bcd = (major//10 << 12) | (major%10 << 8) | (minor << 4) | patch
+    if app.count(struct.pack('<HHH', 0x3434, 0x0A10, bcd)) != 1:
+        raise ValueError(f"Expected one ANSI RGB USB descriptor at version {version}")
+
+
 def check_app(data, base):
     if not 1024 < len(data) <= SLOT:
         raise ValueError("Application does not fit its execution slot")
@@ -99,6 +106,8 @@ def assemble(folder, compiler, env, qmk, version, a, b, suffix, owner=None):
     folder.mkdir(parents=True, exist_ok=True)
     check_app(a, A)
     check_app(b, B)
+    check_usb_version(a, version)
+    check_usb_version(b, version)
     if len(suffix) != 16 or suffix[-8:-4] != b'UFD\x10':
         raise ValueError("QMK DFU suffix missing")
     epoch = generation(version)

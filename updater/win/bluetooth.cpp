@@ -254,6 +254,8 @@ struct Session {
     HWND window;
     std::wstring identity;
     OwnerKey *owner;
+    const uint8_t *factory_hash;
+    bool signing;
     bool (*activate)(void *);
     void log(const std::string &text) { io.log(io.ctx, K1_LOG_INFO, text.c_str()); }
 };
@@ -366,13 +368,16 @@ BluetoothResult run(Session &s, bool usb_expected) {
         k1_version v;
         if (!k1_version_parse(K1_BUNDLE_KB_VERSION, &v)) throw Failure{"Invalid keyboard version."};
         auto sign = [](void *ctx, const uint8_t *header, uint8_t *sig) {
-            return static_cast<Session *>(ctx)->owner->sign(header, sig);
+            auto &state = *static_cast<Session *>(ctx);
+            if (!state.signing) state.signing = state.owner->open(false);
+            return state.signing && state.owner->sign(header, sig);
         };
-        if (!s.owner->open(false)) throw Failure{s.owner->error};
-        k1_ota_job job{*s.stage, (uint16_t)(v.major*100+v.minor*10+v.patch), &s, sign, s.activate, reconnect};
+        char confirmed = 0;
+        k1_ota_job job{*s.stage, (uint16_t)(v.major*100+v.minor*10+v.patch), &s, sign, s.activate, reconnect,
+                       s.factory_hash, &confirmed};
         const char *error = k1_ble_install(&io, version.c_str(), nonce, &job);
         if (error) throw Failure{s.owner->error.empty() ? error : s.owner->error};
-        return {true, false, false, "Keyboard " K1_BUNDLE_KB_VERSION " confirmed over Bluetooth."};
+        return {true, false, false, std::string("Keyboard " K1_BUNDLE_KB_VERSION " verified in Slot ") + confirmed + ".", confirmed};
     }
     if (s.action == BluetoothAction::Stage) {
         const char *error = k1_ble_stage(&io, version.c_str(), nonce, s.stage);
@@ -418,13 +423,13 @@ void close_ble_ui() {
 }
 
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *)) {
+                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash) {
     BluetoothResult result;
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(hr)) return {false, usb_expected, false, "Cannot initialize Windows Bluetooth"};
     try {
         OwnerKey owner;
-        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, activate};
+        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, factory_hash, false, activate};
         result = run(session, usb_expected);
     } catch (const Failure &e) {
         result.message = e.message;

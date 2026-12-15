@@ -13,17 +13,19 @@ The keyboard and radio cards show installed and bundled versions side by side. E
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
-## Phase 4 recovery check
+## Wireless keyboard update
 
-If you completed Phase 3, leave radio **0.3.0** and the staged copy in place. Follow [Keyboard](#keyboard-stm32-dfu) with **Keep settings** on. After the keyboard restarts, select BT with USB connected. Expect installed **0.0.4** and **Slot A · Maintenance v2** on the keyboard card. See the [physical test and recovery steps](recovery-loader.md#first-physical-test). Wireless installation comes in a later phase.
+See [Phase 5 setup, transfer and recovery](wireless-keyboard.md) before the first installation. With **radio 0.3.0** already installed, enter physical DFU, leave **Keep settings** on and select **Set up via USB** in the wireless row. This installs keyboard 0.0.5 in Slot A and enrolls a signing key for your Windows account. After restart, select this PC's BT slot, unplug USB and choose **Update via BT**. Wait for **Keyboard 0.0.6 verified in Slot B.** The app displays the last verified Bluetooth result while USB is disconnected.
+
+**Flash keyboard** installs 0.0.6 directly over USB and replaces the wireless enrollment. Use this for wired recovery. **Stage test** sends only a diagnostic radio copy.
 
 ## Wireless staging test
 
-The test works on keyboard 0.0.3 and 0.0.4 (Slot A) with **radio 0.3.0**. Select this PC’s BT slot. **Stage image** transfers a signed copy of radio 0.3.0 into reserved keyboard flash and checks it without installing or rebooting. **Pause transfer** and **Resume test** exercise recovery from verified pages. See the [Phase 3 test instructions and limits](wireless-staging.md).
+The test requires free or matching staging space on the primary application (keyboard 0.0.3 or later) with **radio 0.3.0**. Select this PC’s BT slot. **Stage test** transfers a signed copy of radio 0.3.0 into reserved keyboard flash and checks it without installing or rebooting. **Pause test** and **Resume test** exercise recovery from verified pages. See the [Phase 3 test instructions and limits](wireless-staging.md).
 
 ## Bluetooth RGB
 
-For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.0.4** and **radio 0.3.0**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
+For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.0.6** and **radio 0.3.0**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
 Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. Repeating On renews the lighting timeout. Repeating Off leaves the base lighting disabled. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 
@@ -35,13 +37,13 @@ Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes
 2. Connect USB without changing the mode switch. Wait for the installed versions to appear. Choose **Test Bluetooth**. Expect **Bluetooth passed 2/2** and **USB bridge passed 2/2**.
 3. Unplug USB, wake the keyboard, wait for **USB disconnected**, then choose **Test Bluetooth** again. Expect **Bluetooth passed 2/2** and **USB bridge not tested**.
 
-If the USB check is unconfirmed, check that the cable supports data, choose **Rescan**, wait for the radio version and retry. For other failures, record the result and the last Bluetooth entries in **Activity**. See [Phase 1 and the wireless roadmap](bluetooth-link.md) for what the checks prove. Both flash buttons still require USB.
+If the USB check is unconfirmed, check that the cable supports data, choose **Rescan**, wait for the radio version and retry. For other failures, record the result and the last Bluetooth entries in **Activity**. See [Phase 1 and the wireless roadmap](bluetooth-link.md) for what the checks prove. Both USB flash buttons require a cable. The separate wireless row uses Bluetooth after setup.
 
 ## Keyboard (STM32 DFU)
 
 1. Unplug the USB cable and remove the Space keycap.
 2. Hold the reset button beneath it, plug in USB, release after about 2 s. Holding Esc while plugging in also enters the bootloader, but QMK then resets the keyboard's settings.
-3. The card shows **DFU ready**. Choose whether to keep settings, then **Flash keyboard**.
+3. At **DFU ready**, choose whether to keep settings. Use **Set up via USB** for wireless enrollment or **Flash keyboard** for wired recovery.
 
 Keep power connected through verification and restart. The updater reads the existing loader and leaves a matching one intact. It writes and checks the primary application before replacing a different loader. The reset vectors are written last, then the updater reads everything back before leaving DFU. It never erases sector 5. An interruption can require the physical DFU procedure above, especially while sector 0 is being replaced.
 
@@ -79,10 +81,10 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused` and `verified`.
+On Windows, run `.\build\updater\K1MaxUpdater-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed` and `rollback`.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 
 ## Verification status
 
-The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user confirmed Phase 2 RGB controls on the previous pair. Wireless staging still needs a Windows hardware test. Display scaling and both flash operations still need separate checks on this revision. The radio protocol itself is the one previously verified with the C# updater.
+The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user also confirmed RGB, staging and the Phase 4 wired test. The Phase 5 setup and wireless installation still need physical testing. The radio protocol itself is the one previously verified with the C# updater.

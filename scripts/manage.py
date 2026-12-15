@@ -214,19 +214,28 @@ def build(args):
     prefix = QMK / ".build" / f"{TARGET}_default"
     boot_dir = ROOT / "build/boot"
     boot_dir.mkdir(parents=True, exist_ok=True)
-    with log.open("w") as stream:
+    def build_pair(stream, folder, version, *options):
+        folder.mkdir(parents=True, exist_ok=True)
         images = []
         for script in ("K1_ALT", "STM32F401xC"):
-            result = subprocess.run([*command, "MCU_LDSCRIPT="+script], cwd=QMK, env=env, stdout=stream, stderr=subprocess.STDOUT)
+            result = subprocess.run([*command, *options, "MCU_LDSCRIPT="+script], cwd=QMK, env=env, stdout=stream, stderr=subprocess.STDOUT)
             if result.returncode:
                 print("\n".join(log.read_text(errors="replace").splitlines()[-50:]), file=sys.stderr)
                 raise RuntimeError("Firmware build failed; full output in build/build.log")
             images.append(prefix.with_suffix(".bin").read_bytes())
             if script == "K1_ALT":
-                shutil.copy2(prefix.with_suffix(".elf"), boot_dir / "alternate.elf")
-    b, a = images
-    factory = boot.assemble(boot_dir, compiler, env, QMK, keyboard_version(),
-                            a[:-16], b[:-16], a[-16:], args.boot_public_key)
+                shutil.copy2(prefix.with_suffix(".elf"), folder / "alternate.elf")
+        b, a = images
+        return boot.assemble(folder, compiler, env, QMK, version, a[:-16], b[:-16], a[-16:], args.boot_public_key)
+
+    # Only the first wireless release needs a second USB target for the
+    # one-time migration. Future releases can update from either running slot.
+    setup = None
+    with log.open("w") as stream:
+        if keyboard_version() == "0.0.6" and not args.boot_public_key:
+            setup = build_pair(stream, boot_dir / "setup", "0.0.5", "K1_BUILD_SETUP=yes")
+            (boot_dir / "setup/factory.bin").write_bytes(setup)
+        factory = build_pair(stream, boot_dir, keyboard_version(), "K1_BUILD_SETUP=no")
     stamp.write_text(json.dumps(signature, indent=2) + "\n")
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
@@ -249,7 +258,7 @@ def build(args):
     import patch_radio
     manifest = {"boot": {"format": 4, "factory": boot.A, "alternate": boot.B,
                          "loader_sha256": boot.digest(factory[:0x4000]).hex(),
-                         "app_sha256": boot.digest(a[:-16]).hex(), "alternate_sha256": boot.digest(b[:-16]).hex(),
+                         "app_sha256": factory[0x3F18:0x3F38].hex(), "alternate_sha256": factory[0x3F38:0x3F58].hex(),
                          "owner_modulus_sha256": factory[0x3F58:0x3F78].hex() if args.boot_public_key else None},
                 "target": TARGET, "keymap": "default", "keyboard_version": keyboard_version(),
                 "connection_idle_seconds": 86400,
@@ -263,6 +272,8 @@ def build(args):
                 "python_packages": packages, "source_sha256": source_hash,
                 "source_date_epoch": LOCK["source_date_epoch"], "artifacts": artifacts,
                 "hardware_validated": False}
+    if setup:
+        manifest["wireless_setup"] = {"version": "0.0.5", "bytes": len(setup), "sha256": boot.digest(setup).hex()}
     (dist / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (dist / "SHA256SUMS").write_text("".join(f"{data['sha256']}  {name}\n" for name, data in artifacts.items()))
     for path in dist.iterdir():

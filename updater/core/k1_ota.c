@@ -110,6 +110,22 @@ static int info(sender *s, unsigned *version) {
     return status;
 }
 
+static const char *confirm_running(sender *s, int slot) {
+    uint8_t expected[32], actual[32];
+    if (slot == OTA_B) k1_sha256(s->job->transfer.image, s->job->transfer.size, expected);
+    else memcpy(expected,s->job->factory_hash,32);
+    for (unsigned i=0; i<16; ++i) {
+        unsigned word = 0;
+        if (query(s,OTA_DIGEST+i,&word) != OTA_MATCH) return "Cannot read the running image hash. Check again.";
+        actual[i*2] = (uint8_t)word;
+        actual[i*2+1] = (uint8_t)(word>>8);
+    }
+    if (memcmp(expected,actual,32)) return "Running firmware hash mismatch. Check the build via USB.";
+    *s->job->confirmed_slot = slot == OTA_B ? 'B' : 'A';
+    log_line(s,"STM32: running image SHA-256 matches the bundle.");
+    return NULL;
+}
+
 static const char *upload(sender *s, bool leaving) {
     const k1_stage_job *job = &s->job->transfer;
     unsigned next = 0;
@@ -191,7 +207,8 @@ static const char *restart(sender *s, bool leaving, unsigned expected) {
         int slot = info(s, &version);
         if (slot <= 0 || slot == OTA_TRIAL) continue;
         if (slot == OTA_ROLLBACK) return rollback;
-        if (slot == (leaving ? OTA_A : OTA_B) && version == expected) return NULL;
+        if (slot == (leaving ? OTA_A : OTA_B) && version == expected)
+            return leaving ? NULL : confirm_running(s,slot);
         return "Unexpected running slot or version. See Activity.";
     }
     return unknown;
@@ -199,15 +216,16 @@ static const char *restart(sender *s, bool leaving, unsigned expected) {
 
 const char *k1_ble_install(const k1_ble_io *io, const char *radio, const uint8_t nonce[4], const k1_ota_job *job) {
     if (strcmp(radio, "0.3.0")) return "Wireless updates require radio 0.3.0.";
-    if (!job || !job->transfer.image || job->transfer.size <= 1024 || job->transfer.size > K1_SLOT_SIZE ||
+    if (!job || !job->factory_hash || !job->confirmed_slot || !job->transfer.image || job->transfer.size <= 1024 || job->transfer.size > K1_SLOT_SIZE ||
         !job->generation || job->generation > 9999) return "Invalid wireless keyboard image.";
+    *job->confirmed_slot = 0;
     sender s = {.io=io, .job=job};
     memcpy(s.id, nonce, 4);
     unsigned current = 0, base = 0;
     int slot = info(&s, &current);
     if (slot <= 0) return no_reply;
     if (slot != OTA_A && slot != OTA_B && slot != OTA_ROLLBACK) return reason(slot);
-    if (current == job->generation && slot != OTA_ROLLBACK) return NULL;
+    if (current == job->generation && slot != OTA_ROLLBACK) return confirm_running(&s,slot);
     if (current >= job->generation) return reason(OTA_OLD);
     int status = query(&s, OTA_BASE, &base);
     if (status <= 0) return no_reply;

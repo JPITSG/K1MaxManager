@@ -20,6 +20,8 @@ typedef struct {
     bool (*activate)(void *ctx);
     // Drop old GATT objects, rediscover the same paired device.
     bool (*reconnect)(void *ctx);
+    const uint8_t *factory_hash;
+    char *confirmed_slot;
 } k1_ota_job;
 
 const char *k1_ble_install(const k1_ble_io *io, const char *radio, const uint8_t nonce[4], const k1_ota_job *job);

@@ -25,6 +25,10 @@ def issue(sign, image, version, base):
 class InstallTests(unittest.TestCase):
     def test_wireless_install(self):
         factory = ROOT/'dist/k1max_ansi_rgb.bin'
+        import json
+        manifest = ROOT/'dist/manifest.json'
+        if manifest.exists() and 'wireless_setup' in json.loads(manifest.read_text()):
+            factory = ROOT/'build/boot/setup/factory.bin'
         alternate = ROOT/'build/boot/alternate.slot'
         radio = ROOT/'dist'/patch_radio.OUTPUT_NAME
         if not (factory.exists() and alternate.exists() and radio.exists()):
@@ -40,6 +44,10 @@ class InstallTests(unittest.TestCase):
                 return data + subprocess.check_output(['openssl','dgst','-sha256','-sign','/dev/stdin',d/'header'], input=key)
             app = alternate.read_bytes()[1024:]
             version = boot.validate(factory.read_bytes()[:-16])
+            if factory.name == 'factory.bin':
+                self.assertEqual(boot.validate((ROOT/'dist/k1max_ansi_rgb.bin').read_bytes()[:-16]), version+1)
+                boot.check_usb_version(app,"0.0.6")
+                boot.check_usb_version(factory.read_bytes()[0x8000:-16],"0.0.5")
             (d/'app').write_bytes(app)
             (d/'modulus').write_bytes((d/'owner.bin').read_bytes()[:256][::-1])
             (d/'challenge').write_bytes(sign(b'K1 Max signing self-test'.ljust(64,b'\0')))

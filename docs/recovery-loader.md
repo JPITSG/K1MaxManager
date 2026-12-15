@@ -2,7 +2,7 @@
 
 Keyboard **0.0.4** introduces a small loader that checks the keyboard application on every reset. The USB installation supplies a known primary application (Slot A). A future update can start a separately linked application (Slot B) directly, leaving A in place during the trial. A failed trial returns to A on reset. The [Phase 3 radio copy](wireless-staging.md) can remain on the device.
 
-The loader, trial and rollback logic are implemented. The current updater can install the loader and A together over USB. There is no command to write or activate B in this phase. **Stage image** still tests radio delivery only.
+This page describes the 0.0.4 release. The user confirmed the Slot A test. For the current setup, enrollment, transfer and retirement behavior see [Phase 5 wireless keyboard updates](wireless-keyboard.md).
 
 ## First physical test
 
@@ -26,7 +26,7 @@ The two applications execute in place at different addresses. This follows the t
 | `08020000–080203FF` | Start of sector 5. Reserved for a future B header and trial markers. |
 | `08020400–080383FF` | Slot B, including its vector table. The rest of sector 5 ends at `0803FFFF`. |
 
-Both links are limited to 96 KiB each. The combined USB image stops before sector 5. The Phase 3 test object occupies part of the same sector reserved for B. It has a different format, and the loader ignores it. The staging receiver refuses access when B is running. Transitioning from the radio copy to a keyboard candidate requires a future erase and transfer protocol.
+Both links are limited to 96 KiB each. The combined USB image stops before sector 5. The Phase 3 test object occupies part of the same sector reserved for B. It has a different format, and the loader ignores it. The staging receiver refuses access when B is running. Phase 5 replaces the radio copy only after signed update authorization.
 
 The updater reads sector 0 before erasing anything. It replaces the primary application and checks its contents before erasing a different loader. The loader body is programmed and checked before its first eight bytes, then the whole installation is read back. An identical loader stays in place. This ordering reduces the time without a complete loader. A wired install can still leave an incomplete application or loader.
 
@@ -40,7 +40,7 @@ The updater reads sector 0 before erasing anything. It replaces the primary appl
 
 ## Authorization and limits
 
-The wired build pins both application hashes in sector 0. The distributed build accepts only its exact same-version alternate link. It has **no enrolled owner key**. The Phase 3 test signature grants no authority to install keyboard code.
+The wired build pins both application hashes in sector 0. The 0.0.4 distribution accepts only its exact same-version alternate link. It has **no enrolled owner key**. The Phase 3 test signature grants no authority to install keyboard code.
 
 For a build with an owner key, pass `--boot-public-key /path/to/owner-public.pem` to `./build.sh`. This requires OpenSSL and an RSA-2048 public PEM with exponent 65537. Only the public key belongs in this build. The manifest records a SHA-256 fingerprint of the big-endian modulus. Enrolling or changing the key requires a wired installation. Signing and distribution of later firmware are outside this phase.
 

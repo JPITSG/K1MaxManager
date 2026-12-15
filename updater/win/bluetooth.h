@@ -13,8 +13,9 @@ enum class BluetoothAction { Test, Off, On, Stage, Install };
 struct BluetoothResult {
     bool ble_ok = false, usb_expected = false, usb_ok = false;
     std::string message;
+    char confirmed_slot = 0;
 };
 
-// Run only on explicit user requests, independently of firmware flashing.
+// Run only on explicit user requests, serialized with USB operations.
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *));
+                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash);

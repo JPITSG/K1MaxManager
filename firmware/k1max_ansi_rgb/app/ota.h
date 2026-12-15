@@ -8,6 +8,7 @@
 enum {
     OTA_FIRST = 0x4000, OTA_INFO = 0xFF00, OTA_BASE, OTA_BEGIN, OTA_VERIFY,
     OTA_APPLY, OTA_RETURN, OTA_OFFSET = K1_ALTERNATE - K1_SECONDARY,
+    OTA_DIGEST = 0xFF20, OTA_MATCH = 0x70,
     OTA_PAGES = K1_SLOT_SIZE / STAGE_PAGE,
 };
 #define OTA_DOMAIN "K1-UPDATE-V5"
@@ -27,6 +28,9 @@ static inline unsigned ota_page_size(unsigned length, unsigned base) {
     return length-base < STAGE_PAGE ? length-base : STAGE_PAGE;
 }
 static inline bool ota_index(uint16_t index) {
+#ifndef K1_BUILD_SETUP
+    if (index >= OTA_DIGEST && index < OTA_DIGEST+16) return true;
+#endif
     return (index >= OTA_FIRST && index < OTA_DATA + K1_SLOT_SIZE/16) ||
            (index >= OTA_INFO && index <= OTA_RETURN);
 }

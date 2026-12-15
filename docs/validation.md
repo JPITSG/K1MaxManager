@@ -1,5 +1,17 @@
 # Validation record
 
+[Phase 5 wireless keyboard release](wireless-keyboard.md), 2026-12-15 — **60 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The setup build matches the earlier 0.0.5 binary byte for byte. The end-to-end test provisioned that template with an ephemeral public key, replaced the Phase 3 radio copy with the actual 0.0.6 B link, checked signatures and readback, exercised trial confirmation in ARM emulation and checked the running hash over the modeled transport. The test rejected a matching version with a bad digest. Tests of a subsequent B-to-A update used simulated higher generation metadata.
+
+A local combined run joined the portable Windows sender to the TC32 ATT and SPI handlers, the compiled STM32 driver and receiver, the production boot selector and simulated flash. With every 151st write dropped, it took 5,238 frames to transfer and verify the 76,020-byte alternate application and confirm B. Wine passed 31 simulated states in each theme at 96 and 192 DPI, including USB setup, transfer, restart, verification and rollback. The C# reference self-test passed. The host used a temporary OpenSSL signing provider. **No hardware was flashed.** Native Windows CNG key creation and signing, real sector erase timing, physical watchdog and reset behavior, Bluetooth reconnection and the running digest check still need physical testing.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB setup template | 0.0.5 | 108,692 | `3ed733ceaab71d819355cc0c11f13240df1509888684ae815c8fc1352b20b1c4` |
+| Keyboard USB recovery | 0.0.6 | 108,804 | `5234558b361f2da273dee8ffee42c8f5279b8befca5f7aa4c6920431ae1ccc63` |
+| Keyboard wireless application | 0.0.6 | 76,020 | `b455c0e347c7d0858c2048a3ca548cd4d0f7cbfac4e9d1b3e8fce0df302b9441` |
+| Radio | 0.3.0 | 99,588 | `194799e4447365167cc343d662296b7f74a558d69f13ce4aa9bad30cf66048fc` |
+| K1MaxUpdater.exe | 0.0.6 + 0.3.0 | 1,276,416 | `95bf8175d89ff4418816423f6a778f9811d39c3efe3aafddbf8c8aff8b2f16df` |
+
 Phase 5 USB setup build, 2026-12-15 — **60 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. Simulated enrollment compared the public key data against independent OpenSSL and Python calculations. The sender and receiver ran together against flash containing the Phase 3 copy. Tests covered pauses, stale replies, low power, interrupted writes, signature and page corruption, a lost commit reply, fallback, a second update from B and an unconfirmed restart. The ARM loader ran with the resulting signed slot. The temporary provider supplied signatures for simulated later generations. Native Windows key storage and physical operation remain untested.
 
 | Artifact | Version | Bytes | SHA-256 |

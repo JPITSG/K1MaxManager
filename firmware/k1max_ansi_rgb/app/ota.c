@@ -161,6 +161,23 @@ bool ota_receive(const ota_device *dev, const uint8_t packet[20], uint8_t reply[
     else if (index == OTA_INFO) {
         status = dev->alternate ? (dev->slot[K1_CONFIRM] == 0 ? OTA_B : OTA_TRIAL) :
                  failed_trial(dev->slot) ? OTA_ROLLBACK : OTA_A;
+#ifndef K1_BUILD_SETUP
+    } else if (index >= OTA_DIGEST && index < OTA_DIGEST+16) {
+        // A fresh uncached request per 16-bit word. Hash the running link
+        // independently of the received header at the start of each read.
+        static uint8_t digest[32];
+        uint32_t length = dev->policy->a_size;
+        const uint8_t *app = dev->factory;
+        if (dev->alternate) {
+            if (dev->slot[K1_CONFIRM] != 0) return false;
+            memcpy(&length, dev->slot+offsetof(k1_candidate, length), sizeof(length));
+            app = dev->slot+OTA_OFFSET;
+        }
+        if (length <= 1024 || length > K1_SLOT_SIZE) return false;
+        if (index == OTA_DIGEST) stage_sha256(app, length, digest);
+        memcpy(&cursor, digest + 2*(index-OTA_DIGEST), 2);
+        status = OTA_MATCH;
+#endif
     } else if (index == OTA_BASE) {
         cursor = dev->policy->version;
         status = dev->policy->owner == 1 ? OTA_BASE_OK : OTA_NO_KEY;
