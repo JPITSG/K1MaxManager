@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Native modal dialogs. Use static controls for screen-reader access,
+// and measure the wrapped copy with the same fonts used on the main window.
+namespace dialogs {
+
+struct Section {
+    Icon symbol;
+    COLORREF color;
+    std::wstring heading, body;
+    int top = 0;
+};
+
+struct Dialog {
+    const wchar_t *title;
+    std::vector<Section> sections;
+    const wchar_t *confirm = nullptr;
+};
+
+enum { HEADING = 301, BODY };
+
+int paragraph(HWND hwnd, int id, HFONT font, const std::wstring &copy, int x, int y, int width) {
+    HDC dc = GetDC(hwnd);
+    HGDIOBJ old = SelectObject(dc, font);
+    RECT r = {0, 0, width, 0};
+    DrawTextW(dc, copy.c_str(), -1, &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, old);
+    ReleaseDC(hwnd, dc);
+    HWND label = CreateWindowExW(0, L"STATIC", copy.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                                 x, y, width, r.bottom, hwnd, (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(label, WM_SETFONT, (WPARAM)font, FALSE);
+    return y + r.bottom;
+}
+
+void init(HWND hwnd, Dialog &d) {
+    SetWindowTextW(hwnd, d.title);
+    theme_caption(hwnd);
+    int w = S(d.sections.size() > 2 ? 600 : 474);
+    int x = S(68), right = w - S(24), y = S(22);
+    for (auto &section : d.sections) {
+        section.top = y;
+        y = paragraph(hwnd, HEADING, app.mid, section.heading, x, y, right-x);
+        y = paragraph(hwnd, BODY, app.body, section.body, x, y+S(6), right-x) + S(21);
+    }
+    int bh = S(40);
+    HWND cancel = make_button(hwnd, IDCANCEL, d.confirm ? L"Cancel" : L"Close");
+    if (d.confirm) {
+        HWND confirm = make_button(hwnd, ID_CONFIRM, d.confirm);
+        MoveWindow(confirm, right-S(174), y, S(174), bh, TRUE);
+        right -= S(185);
+    }
+    MoveWindow(cancel, right-S(96), y, S(96), bh, TRUE);
+    RECT window, client, owner;
+    GetWindowRect(hwnd, &window);
+    GetClientRect(hwnd, &client);
+    GetWindowRect(app.window, &owner);
+    w += window.right-window.left-client.right;
+    int h = y + bh + S(20) + window.bottom-window.top-client.bottom;
+    SetWindowPos(hwnd, nullptr, (owner.left+owner.right-w)/2, (owner.top+owner.bottom-h)/2, w, h,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    SendMessageW(hwnd, DM_SETDEFID, IDCANCEL, 0);
+    SetFocus(cancel);
+}
+
+INT_PTR CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto *d = reinterpret_cast<Dialog *>(GetWindowLongPtrW(hwnd, DWLP_USER));
+    const auto &p = colors();
+    switch (msg) {
+        case WM_INITDIALOG:
+            SetWindowLongPtrW(hwnd, DWLP_USER, lp);
+            init(hwnd, *reinterpret_cast<Dialog *>(lp));
+            return FALSE; // init has set keyboard focus to Cancel.
+        case WM_CTLCOLORSTATIC:
+            SetBkColor((HDC)wp, p.card);
+            SetTextColor((HDC)wp, GetDlgCtrlID((HWND)lp) == HEADING ? p.text : p.secondary);
+            return (INT_PTR)app.card_brush;
+        case WM_DRAWITEM:
+            draw_button(reinterpret_cast<DRAWITEMSTRUCT *>(lp));
+            return TRUE;
+        case WM_ERASEBKGND:
+            return TRUE;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            FillRect(dc, &ps.rcPaint, app.card_brush);
+            if (d) {
+                G::Graphics g(dc);
+                g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+                for (const auto &s : d->sections) {
+                    round_rect(g, {S(21), s.top, S(55), s.top+S(34)}, S(10), mix(p.card, s.color, .12f));
+                    icon(g, s.symbol, S(28), s.top+S(7), S(20), s.color);
+                }
+            }
+            EndPaint(hwnd, &ps);
+            return TRUE;
+        }
+        case WM_CLOSE:
+            EndDialog(hwnd, IDCANCEL);
+            return TRUE;
+        case WM_COMMAND:
+            if (LOWORD(wp) == ID_CONFIRM && d && d->confirm && HIWORD(wp) == BN_CLICKED &&
+                lp && (HWND)lp == GetDlgItem(hwnd, ID_CONFIRM)) {
+                EndDialog(hwnd, ID_CONFIRM);
+                return TRUE;
+            }
+            if (LOWORD(wp) == IDCANCEL || LOWORD(wp) == IDOK) {
+                EndDialog(hwnd, IDCANCEL);
+                return TRUE;
+            }
+    }
+    return FALSE;
+}
+
+bool show(Dialog dialog) {
+    // Empty standard template followed by zero menu, class and title words.
+    struct alignas(DWORD) { DLGTEMPLATE header; WORD menu, window_class, title; } layout = {};
+    layout.header.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | WS_CLIPCHILDREN;
+    return DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &layout.header, app.window, proc, (LPARAM)&dialog) == ID_CONFIRM;
+}
+
+void help() {
+    const auto &p = colors();
+    show({L"K1 Max Firmware Updater — Help", {
+        {Icon::Keyboard, p.accent, L"Keyboard  ·  USB DFU",
+         L"1. Unplug USB and remove the Space keycap.\n"
+         L"2. Hold the reset button underneath, reconnect USB and release after 2 seconds.\n"
+         L"3. When you see DFU ready, choose whether to keep settings and select Flash keyboard. The keyboard restarts after verification.\n\n"
+         L"If interrupted, enter DFU and retry. Holding Esc while connecting USB also enters DFU, but resets your settings."},
+        {Icon::Info, p.accent, L"WinUSB driver  ·  One-time setup",
+         L"In Device Manager, find STM32 BOOTLOADER (0483:DF11). Choose Update driver › Browse my computer › Let me pick › "
+         L"Universal Serial Bus devices › WinUsb Device › Next. You can also use Zadig (WinUSB) or QMK Toolbox (Install drivers)."},
+        {Icon::Radio, p.violet, L"Radio  ·  About 2 minutes",
+         L"1. Update the keyboard first if it shows Update available.\n"
+         L"2. Set the mode switch to BT and leave USB connected.\n"
+         L"3. Select Flash radio. Do not type, switch modes or unplug until it finishes. "
+         L"Maintenance mode restarts the radio and keeps your pairings."},
+        {Icon::Folder, p.muted, L"Session logs", L"%LOCALAPPDATA%\\K1MaxUpdater\\logs"},
+    }});
+}
+
+void busy_notice() {
+    show({L"Flash in progress", {
+        {Icon::Info, colors().warning, L"Wait for the update to finish",
+         L"Keep the keyboard connected. Interrupting the transfer can leave the device in update mode."}
+    }});
+}
+
+bool confirm_keyboard() {
+    return show({L"Flash keyboard", {
+        {Icon::Keyboard, colors().accent, L"Install keyboard firmware " + widen(K1_BUNDLE_KB_VERSION) + L"?",
+         L"The updater will install and verify the bundled image (" + grouped(K1_BUNDLE_KB_SIZE) + L" bytes) via STM32 DFU."},
+        {Icon::Info, colors().warning, app.keep_settings ? L"Keep settings" : L"Reset all settings",
+         app.keep_settings ? L"Your VIA keymap and lighting settings will be kept. Leave USB connected until the keyboard restarts."
+                           : L"This will erase your VIA keymap and lighting settings. Leave USB connected until the keyboard restarts."}
+    }, L"Flash keyboard"});
+}
+
+bool confirm_radio() {
+    return show({L"Flash radio", {
+        {Icon::Radio, colors().violet, L"Install radio firmware " + widen(K1_BUNDLE_RADIO_VERSION) + L"?",
+         L"Installed version: " + (app.radio_version.empty() ? std::wstring(L"unknown") : widen(app.radio_version)) +
+         L"\nThe update takes about 2 minutes."},
+        {Icon::Info, colors().warning, L"Keep USB connected",
+         L"Leave the switch on BT. Do not type, change modes or unplug the keyboard during the update."}
+    }, L"Flash radio"});
+}
+
+} // namespace dialogs

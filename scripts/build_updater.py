@@ -23,7 +23,7 @@ EXE_NAME = "K1MaxUpdater.exe"
 KEYBOARD_JSON = ROOT / "firmware/k1max_ansi_rgb/keyboard.json"
 CORE_SOURCES = ("k1_image.c", "k1_dfuse.c", "k1_bridge.c")
 WIN_SOURCES = ("main.cpp", "device.cpp")
-LIBRARIES = ("setupapi", "hid", "gdiplus", "comctl32", "uxtheme", "shell32", "ole32", "gdi32", "user32")
+LIBRARIES = ("setupapi", "hid", "gdiplus", "comctl32", "uxtheme", "shell32", "shlwapi", "ole32", "gdi32", "user32")
 # Single-digit minor/patch: QMK's USB bcdDevice and the radio's five-byte field.
 KEYBOARD_VERSION = re.compile(r"^[0-9]{1,2}\.[0-9]\.[0-9]$")
 RADIO_VERSION = re.compile(r"^[0-9]\.[0-9]\.[0-9]$")
@@ -105,6 +105,7 @@ def write_resources(path, icon, keyboard_path, radio_path, kversion, rversion):
 #include <windows.h>
 #include "resource.h"
 IDI_APP ICON {quoted(icon)}
+IDR_BOARD_ART RCDATA {quoted(path.parent / "keyboard.png")}
 IDR_KEYBOARD_IMAGE RCDATA {quoted(keyboard_path)}
 IDR_RADIO_IMAGE RCDATA {quoted(radio_path)}
 1 24 {quoted(UPDATER / "win/updater.manifest")}
@@ -166,6 +167,7 @@ def build(toolchain=None, preview=False):
     if not python.exists():
         raise RuntimeError("Run python3 scripts/manage.py setup first (the icon uses the project's Pillow)")
     manage.run([python, "-I", UPDATER / "icon.py", icon])
+    manage.run([python, "-I", UPDATER / "keyboard.py", KEYBOARD_JSON, generated / "keyboard.png"])
     write_bundle_header(generated / "bundle.h", keyboard, kversion, radio, rversion, source)
     write_resources(generated / "updater.rc", icon, keyboard_path, radio_path, kversion, rversion)
     out = (BUILD / "K1MaxUpdater-preview.exe") if preview else (ROOT / "dist" / EXE_NAME)

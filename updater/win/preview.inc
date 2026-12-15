@@ -4,7 +4,10 @@
 void preview_state(const std::wstring &command_line) {
     std::wstring state = L"update";
     size_t at = command_line.find(L"--state=");
-    if (at != std::wstring::npos) state = command_line.substr(at + 8);
+    if (at != std::wstring::npos) {
+        size_t start = at + 8;
+        state = command_line.substr(start, command_line.find(L' ', start) - start);
+    }
     auto keyboard = [](uint16_t bcd, int transport) {
         app.kb.count = 1;
         app.kb.raw_path = L"preview";
@@ -16,6 +19,7 @@ void preview_state(const std::wstring &command_line) {
         app.probe.usb_power = true;
         app.probe.diag_protocol = 2;
     };
+    logger.path = L"%LOCALAPPDATA%\\K1MaxUpdater\\logs\\session-20261215-211402.log";
     append_log(L"21:14:02  Bundled keyboard " + widen(K1_BUNDLE_KB_VERSION) + L", radio " + widen(K1_BUNDLE_RADIO_VERSION));
     if (state == L"update" || state == L"radio") {
         keyboard(0x0100, K1_TRANSPORT_BT);
@@ -23,13 +27,21 @@ void preview_state(const std::wstring &command_line) {
         app.radio_version = "0.2.7";
         append_log(L"21:14:03  Keyboard detected, firmware 1.0.0");
         append_log(L"21:14:05  Radio firmware 0.2.7");
-    } else if (state == L"current") {
+    } else if (state == L"current" || state == L"complete") {
         k1_version v;
         k1_version_parse(K1_BUNDLE_KB_VERSION, &v);
         keyboard((uint16_t)((v.major / 10) << 12 | (v.major % 10) << 8 | v.minor << 4 | v.patch), K1_TRANSPORT_BT);
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
-        app.keep_settings = true;
+        append_log(L"21:14:03  Keyboard detected, firmware " + widen(K1_BUNDLE_KB_VERSION));
+        append_log(L"21:14:05  Radio firmware " + widen(K1_BUNDLE_RADIO_VERSION));
+        if (state == L"complete") set_status(L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" installed and running", Tone::Success, 1000);
+    } else if (state == L"multiple") {
+        app.kb.count = 2;
+    } else if (state == L"noreply" || state == L"reading" || state == L"nobridge") {
+        keyboard(0x0001, K1_TRANSPORT_BT);
+        app.radio = state == L"reading" ? Radio::Reading : Radio::Failed;
+        app.probe.bridge = state != L"nobridge";
     } else if (state == L"usb") {
         keyboard(0x0100, K1_TRANSPORT_USB);
     } else if (state == L"dfu" || state == L"flash" || state == L"failed") {
@@ -48,16 +60,48 @@ void preview_state(const std::wstring &command_line) {
         append_log(L"21:15:44  Bootloader layout @Internal Flash  /0x08000000/04*016Kg,01*064Kg,01*128Kg");
         append_log(L"21:15:44  Erasing 4 sectors; settings sector kept");
         append_log(L"21:15:46  Writing 81,788 bytes");
-        set_status(L"Writing 38 / 80 KiB", palette::text, 364);
+        set_status(L"Writing 38 / 80 KiB", Tone::Normal, 364);
     } else if (state == L"radio") {
         app.job = JOB_RADIO;
         append_log(L"21:16:10  Flashing radio firmware " + widen(K1_BUNDLE_RADIO_VERSION));
         append_log(L"21:16:12  Exclusive radio update mode active");
         append_log(L"21:16:13  Transferring 99,220 bytes");
-        set_status(L"Transferring block 3,904 / 6,202", palette::text, 620);
+        set_status(L"Transferring block 3,904 / 6,202", Tone::Normal, 620);
     } else if (state == L"failed") {
-        set_status(L"Failed: Verify mismatch at 0x08009A00 (read 00, expected 7F)", palette::red, 612);
+        set_status(L"Failed: Verify mismatch at 0x08009A00 (read 00, expected 7F)", Tone::Error, 612);
         append_log(L"21:15:52  FAILED: Verify mismatch at 0x08009A00 (read 00, expected 7F)");
     }
     refresh();
+}
+
+// Exercise the real child buttons and live UI state without opening devices or
+// saving a preference. Run the preview with --check and any --state.
+bool check_preview() {
+    // The full hint must fit above the button row, including at fractional DPI.
+    HDC dc = GetDC(app.window);
+    HGDIOBJ old = SelectObject(dc, app.small);
+    bool fits = true;
+    for (const Card &c : {keyboard_card(), radio_card()}) {
+        RECT bounds = area(0, 0, kCardWidth-64, 0);
+        DrawTextW(dc, c.hint.c_str(), -1, &bounds, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+        if (bounds.bottom > S(44)) fits = false;
+    }
+    SelectObject(dc, old);
+    ReleaseDC(app.window, dc);
+    if (!fits) return false;
+
+    bool dark_at_start = app.dark_mode_on;
+    int position = app.permille, lines = GetWindowTextLengthW(app.log);
+    Job job = app.job;
+    Tone tone = app.status_tone;
+    std::wstring status = app.status;
+    for (bool dark_mode : {!dark_at_start, dark_at_start}) {
+        SendMessageW(dark_mode ? app.dark_mode : app.light_mode, BM_CLICK, 0, 0);
+        if (app.dark_mode_on != dark_mode || app.job != job || app.permille != position || app.status != status ||
+            app.status_tone != tone || GetWindowTextLengthW(app.log) != lines) return false;
+        if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
+        if (flashing() && (IsWindowEnabled(app.keep) || IsWindowEnabled(app.rescan) ||
+                           IsWindowEnabled(app.flash_kb) || IsWindowEnabled(app.flash_radio))) return false;
+    }
+    return true;
 }

@@ -1,41 +1,33 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // K1 Max Firmware Updater: one window, bundled keyboard and radio images.
 // Device work runs on a worker thread; this file owns the UI and the state.
+#define NOMINMAX
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
 #include <shlobj.h>
 #include <uxtheme.h>
-#include <gdiplus.h>
+#include <shlwapi.h>
+#include "appearance.h"
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+#include <vector>
 #include "bundle.h"
 #include "device.h"
 #include "k1core.h"
 #include "resource.h"
 
-namespace G = Gdiplus;
+using namespace ui;
 
 namespace {
 
 enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_LIGHT, ID_DARK, ID_CONFIRM };
 enum { TIMER_SCAN = 1 };
 enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
-
-namespace palette {
-constexpr COLORREF bg = RGB(13, 15, 19), card = RGB(22, 26, 33), border = RGB(38, 44, 56), inset = RGB(29, 34, 43);
-constexpr COLORREF text = RGB(233, 237, 244), text2 = RGB(154, 162, 180), muted = RGB(100, 108, 126);
-constexpr COLORREF accent = RGB(77, 141, 255), accent_hot = RGB(108, 162, 255), accent_down = RGB(58, 116, 224);
-constexpr COLORREF green = RGB(52, 211, 153), amber = RGB(251, 191, 36), red = RGB(248, 113, 113), blue = RGB(96, 165, 250);
-} // namespace palette
-
-COLORREF mix(COLORREF a, COLORREF b, float t) {
-    auto c = [t](int x, int y) { return (BYTE)(x + (y - x) * t + 0.5f); };
-    return RGB(c(GetRValue(a), GetRValue(b)), c(GetGValue(a), GetGValue(b)), c(GetBValue(a), GetBValue(b)));
-}
 
 std::wstring widen(const std::string &s) {
     if (s.empty()) return std::wstring();
@@ -168,7 +160,11 @@ enum class Radio { Unknown, Reading, Known, Failed };
 
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
+    HWND light_mode = nullptr, dark_mode = nullptr;
     UINT dpi = 96;
+    bool dark_mode_on = false;
+    IStream *art_stream = nullptr;
+    G::Image *art = nullptr;
     HFONT title = nullptr, subtitle = nullptr, label = nullptr, big = nullptr, mid = nullptr, body = nullptr, small = nullptr,
           button = nullptr, mono = nullptr;
     HBRUSH card_brush = nullptr;
@@ -186,7 +182,7 @@ struct App {
     std::string last_keyboard_version;
     Job job = JOB_NONE;
     std::wstring status = L"Ready";
-    COLORREF status_color = palette::text2;
+    Tone status_tone = Tone::Quiet;
     int permille = -1;
     bool keep_settings = true;
     ULONGLONG last_probe = 0;
@@ -194,6 +190,7 @@ struct App {
 };
 
 App app;
+const Palette &colors() { return app.dark_mode_on ? dark : light; }
 
 int S(int value) { return MulDiv(value, (int)app.dpi, 96); }
 
@@ -235,8 +232,8 @@ bool radio_flash_ready() {
 struct Card {
     const wchar_t *title, *subtitle;
     std::wstring pill;
-    COLORREF pill_color = palette::muted;
-    std::wstring installed = L"—", caption = L"installed", bundled;
+    Tone tone = Tone::Quiet;
+    std::wstring installed = L"—", caption = L"Installed", bundled;
     std::wstring keys[3], values[3];
     std::wstring hint;
 };
@@ -247,107 +244,127 @@ std::wstring image_summary(size_t size, const char *sha) {
 
 Card keyboard_card() {
     Card c;
-    c.title = L"KEYBOARD";
+    c.title = L"Keyboard";
     c.subtitle = L"STM32F401 · USB DFU";
     c.bundled = widen(K1_BUNDLE_KB_VERSION);
     c.keys[0] = L"Mode";
-    c.keys[1] = L"Image";
-    c.keys[2] = L"Firmware";
-    c.values[1] = image_summary(K1_BUNDLE_KB_SIZE, K1_BUNDLE_KB_SHA256);
+    c.keys[2] = L"Image";
+    c.keys[1] = L"Firmware";
+    c.values[2] = image_summary(K1_BUNDLE_KB_SIZE, K1_BUNDLE_KB_SHA256);
     std::string version = keyboard_version();
     if (app.dfu.count > 1 || app.kb.count > 1) {
         c.pill = L"Multiple";
-        c.pill_color = palette::amber;
+        c.tone = Tone::Warning;
         c.values[0] = L"—";
-        c.values[2] = L"—";
-        c.hint = L"More than one device detected. Connect a single K1 Max and disconnect other STM32 bootloaders.";
+        c.values[1] = L"—";
+        c.hint = L"Connect only one K1 Max and disconnect any other STM32 bootloaders.";
     } else if (app.dfu.count == 1) {
         c.installed = app.last_keyboard_version.empty() ? L"—" : widen(app.last_keyboard_version);
-        c.caption = app.last_keyboard_version.empty() ? L"bootloader" : L"before DFU";
+        c.caption = app.last_keyboard_version.empty() ? L"Bootloader" : L"Before DFU";
         c.values[0] = L"Bootloader (0483:DF11)";
-        c.keys[2] = L"Driver";
+        c.keys[1] = L"Driver";
         if (app.dfu.driver_ok) {
             c.pill = L"DFU ready";
-            c.pill_color = palette::blue;
-            c.values[2] = L"WinUSB";
-            c.hint = app.keep_settings ? L"Bootloader detected. Flash writes and verifies the image, keeps VIA keymap and lighting, then restarts the keyboard."
-                                       : L"Bootloader detected. Flash writes and verifies the image, resets all settings, then restarts the keyboard.";
+            c.tone = Tone::Info;
+            c.values[1] = L"WinUSB";
+            c.hint = app.keep_settings ? L"Your VIA keymap and lighting will be kept. The keyboard restarts after verification."
+                                       : L"Flashing will erase your VIA keymap and lighting settings, then restart the keyboard.";
         } else {
             c.pill = L"Driver needed";
-            c.pill_color = palette::amber;
-            c.values[2] = app.dfu.service.empty() ? L"None" : app.dfu.service;
-            c.hint = L"Bind WinUSB: Device Manager › STM32 BOOTLOADER › Update driver › Browse › Let me pick › "
-                     L"Universal Serial Bus devices › WinUsb Device. Details in Help.";
+            c.tone = Tone::Warning;
+            c.values[1] = app.dfu.service.empty() ? L"None" : app.dfu.service;
+            c.hint = L"Set STM32 BOOTLOADER to WinUSB in Device Manager. See Help for instructions.";
         }
     } else if (app.kb.count == 1) {
         c.installed = widen(version.empty() ? std::string("?") : version);
         int cmp = compare_versions(version, K1_BUNDLE_KB_VERSION);
-        c.pill = cmp == 0 ? L"Current" : L"Update";
-        c.pill_color = cmp == 0 ? palette::green : palette::amber;
+        c.pill = cmp == 0 ? L"Current" : L"Update available";
+        c.tone = cmp == 0 ? Tone::Success : Tone::Warning;
         c.values[0] = app.probed && app.probe_ok ? transport_name(app.probe.transport) : L"USB";
-        c.values[2] = !app.probed ? L"Checking…" : app.probe.diag_protocol == 2 ? L"Custom · maintenance v2"
+        c.values[1] = !app.probed ? L"Checking…" : app.probe.diag_protocol == 2 ? L"Custom · Maintenance v2"
                                                     : app.probe_ok ? L"Stock or early build" : L"No bridge reply";
-        c.hint = L"To flash: unplug USB, remove the Space keycap, hold the reset button beneath it, plug in USB, release. "
-                 L"Alt: hold Esc while plugging in (resets settings).";
+        c.hint = cmp == 0 ? L"Your keyboard is up to date. To reinstall, follow the DFU instructions in Help."
+                          : L"Unplug USB. Hold reset under the Space keycap, reconnect USB and release after 2 seconds.";
     } else {
         c.pill = L"Not found";
         c.values[0] = L"—";
-        c.values[2] = L"—";
-        c.hint = L"Connect the keyboard by USB cable. To flash, plug it in while holding the reset button under the Space keycap.";
+        c.values[1] = L"—";
+        c.hint = L"Connect via USB. For DFU mode, hold reset under the Space keycap while plugging in.";
+    }
+    if (app.job == JOB_RADIO) {
+        c.hint = L"Keep the keyboard connected while the radio updates. Controls will return afterward.";
+    } else if (app.job == JOB_KEYBOARD) {
+        c.tone = Tone::Info;
+        c.pill = L"Updating";
+        c.hint = L"Keep USB connected until verification finishes and the keyboard restarts.";
     }
     return c;
 }
 
 Card radio_card() {
     Card c;
-    c.title = L"RADIO";
-    c.subtitle = L"LKBT51 · via keyboard USB bridge";
+    c.title = L"Radio";
+    c.subtitle = L"LKBT51 · USB bridge";
     c.bundled = widen(K1_BUNDLE_RADIO_VERSION);
     c.keys[0] = L"Mode";
-    c.keys[1] = L"Image";
-    c.keys[2] = L"Bridge";
-    c.values[1] = image_summary(K1_BUNDLE_RADIO_SIZE, K1_BUNDLE_RADIO_SHA256);
+    c.keys[2] = L"Image";
+    c.keys[1] = L"Bridge";
+    c.values[2] = image_summary(K1_BUNDLE_RADIO_SIZE, K1_BUNDLE_RADIO_SHA256);
     if (!app.radio_version.empty()) c.installed = widen(app.radio_version);
-    c.caption = app.radio == Radio::Known ? L"installed" : app.radio_version.empty() ? L"installed" : L"last read";
-    if (app.kb.count != 1 || app.dfu.count) {
+    if (app.radio != Radio::Known && !app.radio_version.empty()) c.caption = L"Last read";
+    if (app.dfu.count) {
+        c.pill = L"Unavailable";
+        c.values[0] = c.values[1] = L"—";
+        c.hint = L"After the keyboard restarts, keep USB connected and switch to BT to access the radio.";
+        return c;
+    }
+    if (app.kb.count != 1) {
         c.pill = L"Not found";
         c.values[0] = L"—";
-        c.values[2] = L"—";
-        c.hint = L"Needs the keyboard running its firmware on USB. Set the mode switch to BT to read and flash the radio.";
+        c.values[1] = L"—";
+        c.hint = L"Connect the USB cable and set the mode switch to BT to check or update the radio.";
         return c;
     }
     if (!app.probed) {
         c.pill = L"Checking";
-        c.pill_color = palette::blue;
-        c.values[0] = c.values[2] = L"…";
+        c.tone = Tone::Info;
+        c.values[0] = c.values[1] = L"…";
         c.hint = L"Querying the keyboard bridge.";
         return c;
     }
     c.values[0] = app.probe_ok ? transport_name(app.probe.transport) : L"—";
-    c.values[2] = !app.probe_ok ? L"No reply" : app.probe.diag_protocol == 2 ? L"Maintenance v2"
+    c.values[1] = !app.probe_ok ? L"No reply" : app.probe.diag_protocol == 2 ? L"Maintenance v2"
                 : app.probe.bridge ? L"No maintenance mode" : L"No reply";
-    if (!app.probe_ok || !app.probe.bridge) {
+    if (app.job == JOB_RADIO) {
+        c.tone = Tone::Info;
+        c.pill = L"Updating";
+        c.hint = L"Leave the switch on BT and USB connected. Do not type until the update finishes.";
+    } else if (!app.probe_ok || !app.probe.bridge) {
         c.pill = L"No bridge";
-        c.pill_color = palette::red;
-        c.hint = L"The keyboard did not answer the raw HID bridge. Close VIA or other configurators, then Rescan.";
+        c.tone = Tone::Error;
+        c.hint = L"No response from the keyboard. Close VIA or other configurators and select Rescan.";
     } else if (app.probe.transport != K1_TRANSPORT_BT) {
         c.pill = L"Switch to BT";
-        c.pill_color = palette::amber;
-        c.hint = L"Set the mode switch to BT and keep the USB cable connected. The radio is read and flashed in BT mode only.";
+        c.tone = Tone::Warning;
+        c.hint = L"Keep USB connected and set the mode switch to BT to check or update the radio.";
     } else if (app.radio == Radio::Reading || app.radio == Radio::Unknown) {
         c.pill = L"Reading";
-        c.pill_color = palette::blue;
+        c.tone = Tone::Info;
         c.hint = L"Querying the radio through the keyboard.";
     } else if (app.radio == Radio::Failed) {
         c.pill = L"No reply";
-        c.pill_color = palette::red;
-        c.hint = L"The radio did not answer. Press Rescan. If it persists, unplug and reconnect the keyboard.";
+        c.tone = Tone::Error;
+        c.hint = L"The radio did not respond. Select Rescan or reconnect USB and try again.";
     } else {
         int cmp = compare_versions(app.radio_version, K1_BUNDLE_RADIO_VERSION);
-        c.pill = cmp == 0 ? L"Current" : cmp > 0 ? L"Newer" : L"Update";
-        c.pill_color = cmp == 0 ? palette::green : cmp > 0 ? palette::blue : palette::amber;
-        c.hint = app.probe.diag_protocol != 2 ? L"Flash the keyboard first: radio updates need the keyboard's maintenance mode (protocol 2)."
-                                              : L"BT mode, USB connected. Takes about 2 min; do not type or unplug. Flash the keyboard first if it shows Update.";
+        c.pill = cmp == 0 ? L"Current" : cmp > 0 ? L"Newer" : L"Update available";
+        c.tone = cmp == 0 ? Tone::Success : cmp > 0 ? Tone::Info : Tone::Warning;
+        if (app.probe.diag_protocol != 2)
+            c.hint = L"Flash the keyboard first. Radio updates require maintenance mode (protocol 2).";
+        else if (cmp == 0)
+            c.hint = L"Your radio is up to date. To reinstall, leave USB connected and the switch on BT.";
+        else
+            c.hint = L"Update the keyboard first if needed. Keep USB connected and the switch on BT.";
     }
     return c;
 }
@@ -362,38 +379,17 @@ HFONT make_font(int px, int weight, const wchar_t *face) {
 void create_fonts() {
     for (HFONT *f : {&app.title, &app.subtitle, &app.label, &app.big, &app.mid, &app.body, &app.small, &app.button, &app.mono})
         if (*f) DeleteObject(*f);
-    app.title = make_font(22, FW_SEMIBOLD, L"Segoe UI");
-    app.subtitle = make_font(13, FW_NORMAL, L"Segoe UI");
-    app.label = make_font(12, FW_BOLD, L"Segoe UI");
-    app.big = make_font(36, FW_SEMIBOLD, L"Segoe UI");
-    app.mid = make_font(18, FW_SEMIBOLD, L"Segoe UI");
-    app.body = make_font(13, FW_NORMAL, L"Segoe UI");
-    app.small = make_font(12, FW_NORMAL, L"Segoe UI");
-    app.button = make_font(13, FW_SEMIBOLD, L"Segoe UI");
-    app.mono = make_font(12, FW_NORMAL, L"Consolas");
+    app.title = make_font(31, FW_BOLD, L"Segoe UI");
+    app.subtitle = make_font(19, FW_SEMIBOLD, L"Segoe UI");
+    app.label = make_font(12, FW_SEMIBOLD, L"Segoe UI");
+    app.big = make_font(24, FW_SEMIBOLD, L"Segoe UI");
+    app.mid = make_font(17, FW_SEMIBOLD, L"Segoe UI");
+    app.body = make_font(14, FW_NORMAL, L"Segoe UI");
+    app.small = make_font(13, FW_NORMAL, L"Segoe UI");
+    app.button = make_font(14, FW_SEMIBOLD, L"Segoe UI");
+    app.mono = make_font(13, FW_NORMAL, L"Consolas");
     if (app.header_icon) DestroyIcon(app.header_icon);
-    app.header_icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, S(44), S(44), 0);
-}
-
-G::Color gdip(COLORREF c, BYTE alpha = 255) { return G::Color(alpha, GetRValue(c), GetGValue(c), GetBValue(c)); }
-
-void round_rect(G::Graphics &g, RECT r, int radius, COLORREF fill, COLORREF border = CLR_INVALID) {
-    G::GraphicsPath path;
-    float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
-    float d = (float)(2 * radius);
-    if (d > h) d = h;
-    if (d > w) d = w;
-    path.AddArc(x, y, d, d, 180, 90);
-    path.AddArc(x + w - d, y, d, d, 270, 90);
-    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-    path.AddArc(x, y + h - d, d, d, 90, 90);
-    path.CloseFigure();
-    G::SolidBrush brush(gdip(fill));
-    g.FillPath(&brush, &path);
-    if (border != CLR_INVALID) {
-        G::Pen pen(gdip(border), 1.0f);
-        g.DrawPath(&pen, &path);
-    }
+    app.header_icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, S(38), S(38), 0);
 }
 
 void text(HDC dc, HFONT font, COLORREF color, const std::wstring &s, RECT r, UINT flags) {
@@ -411,105 +407,190 @@ int text_width(HDC dc, HFONT font, const std::wstring &s) {
 
 /* ---- Layout (logical pixels at 96 DPI, scaled by S) -------------------------- */
 
-constexpr int kWidth = 840, kHeight = 690, kMargin = 24, kGap = 20, kCardTop = 100, kCardHeight = 338;
-constexpr int kStatusTop = 456, kLogTop = 508;
+constexpr int kWidth = 940, kHeight = 696, kMargin = 28, kGap = 20, kToolbar = 66;
+constexpr int kCardTop = 186, kCardHeight = 350, kCardWidth = (kWidth - kMargin * 2 - kGap) / 2;
+constexpr int kLogTop = kCardTop + kCardHeight + 16, kLogBottom = kHeight - 20;
+constexpr int kThemeX = kWidth - kMargin - 168;
+constexpr UINT left_text = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
+constexpr UINT right_text = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
 
-RECT card_rect(int index) {
-    int width = (kWidth - 2 * kMargin - kGap) / 2;
-    int left = kMargin + index * (width + kGap);
-    return {S(left), S(kCardTop), S(left + width), S(kCardTop + kCardHeight)};
+RECT area(int left, int top, int right, int bottom) { return {S(left), S(top), S(right), S(bottom)}; }
+int card_x(int i) { return kMargin + i * (kCardWidth + kGap); }
+
+void panel(G::Graphics &g, RECT r) {
+    const auto &p = colors();
+    RECT shadow = r;
+    OffsetRect(&shadow, 0, S(3));
+    round_rect(g, shadow, S(16), mix(p.bg, RGB(26, 34, 73), .045f));
+    round_rect(g, r, S(16), p.card, p.border);
 }
 
-RECT pill_rect(HDC dc, const RECT &card, const std::wstring &label) {
-    int w = text_width(dc, app.label, label) + S(32);
-    return {card.right - S(20) - w, card.top + S(18), card.right - S(20), card.top + S(18) + S(24)};
+void dot(G::Graphics &g, int x, int y, int radius, COLORREF ink) {
+    G::SolidBrush b(gdip(ink));
+    g.FillEllipse(&b, x - radius, y - radius, 2 * radius, 2 * radius);
 }
 
-void paint_card(G::Graphics *g, HDC dc, const RECT &r, const Card &c) {
-    RECT hint = {r.left + S(16), r.top + S(214), r.right - S(16), r.top + S(214) + S(62)};
-    if (g) {
-        round_rect(*g, r, S(14), palette::card, palette::border);
-        RECT pill = pill_rect(dc, r, c.pill);
-        round_rect(*g, pill, S(12), mix(palette::card, c.pill_color, 0.16f), mix(palette::card, c.pill_color, 0.38f));
-        G::SolidBrush dot(gdip(c.pill_color));
-        g->FillEllipse(&dot, (float)pill.left + S(11), (float)(pill.top + pill.bottom) / 2 - S(3), (float)S(6), (float)S(6));
-        round_rect(*g, hint, S(10), palette::inset);
-        G::Pen divider(gdip(palette::border), 1.0f);
-        float y = (float)(r.top + S(126));
-        g->DrawLine(&divider, (float)r.left + S(20), y, (float)r.right - S(20), y);
+void paint_header(HDC dc) {
+    const auto &p = colors();
+    std::wstring connection = L"Waiting for USB";
+    Tone tone = Tone::Quiet;
+    if (app.kb.count > 1 || app.dfu.count > 1) {
+        connection = L"Multiple devices";
+        tone = Tone::Warning;
+    } else if (app.dfu.count == 1) {
+        connection = L"DFU mode";
+        tone = Tone::Info;
+    } else if (app.kb.count == 1) {
+        connection = L"USB connected";
+        tone = Tone::Success;
+    }
+    const int split = S(kMargin + 34) + text_width(dc, app.button, connection);
+    {
+        G::Graphics g(dc);
+        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+        G::SolidBrush toolbar(gdip(p.card));
+        g.FillRectangle(&toolbar, 0, 0, S(kWidth), S(kToolbar));
+        G::Pen rule(gdip(p.border));
+        g.DrawLine(&rule, 0, S(kToolbar), S(kWidth), S(kToolbar));
+        g.DrawLine(&rule, S(kThemeX-18), S(21), S(kThemeX-18), S(45));
+        round_rect(g, area(kThemeX, 14, kWidth-kMargin, 52), S(12), p.track);
+
+        // A quiet stippled wash behind the board, fading out above the cards.
+        G::LinearGradientBrush wash(G::Point(0, S(kToolbar)), G::Point(0, S(kCardTop)),
+                                    gdip(p.banner), gdip(p.bg));
+        g.FillRectangle(&wash, 0, S(kToolbar)+1, S(kWidth), S(kCardTop)-S(kToolbar)-1);
+        for (int x = 340; x < kWidth; x += 14) {
+            for (int y = kToolbar+9; y < kCardTop-6; y += 14) {
+                float t = (x - 340.f) / (kWidth - 340);
+                G::SolidBrush b(gdip(p.accent, (BYTE)(t * 65 * (kCardTop-y) / (kCardTop-kToolbar))));
+                g.FillEllipse(&b, (float)S(x), (float)S(y), S(2)*.85f, S(2)*.85f);
+            }
+        }
+        if (app.art) {
+            g.SetInterpolationMode(G::InterpolationModeHighQualityBicubic);
+            g.DrawImage(app.art, S(kWidth-kMargin-372), S(kToolbar+2), S(360), S(117));
+        }
+        dot(g, S(kMargin+8), S(150), S(7), mix(p.bg, p.ink(tone), .15f));
+        dot(g, S(kMargin+8), S(150), S(4), p.ink(tone));
+        G::Pen divider(gdip(mix(p.bg, p.muted, .35f)));
+        g.DrawLine(&divider, split, S(143), split, S(157));
+    }
+    if (app.header_icon) DrawIconEx(dc, S(kMargin-2), S(14), app.header_icon, S(38), S(38), 0, nullptr, DI_NORMAL);
+    text(dc, app.subtitle, p.text, L"Firmware Updater", area(kMargin+46, 12, 400, 54), left_text);
+    text(dc, app.title, p.text, L"Keychron K1 Max", area(kMargin, 88, 490, 133), left_text);
+    text(dc, app.button, p.ink(tone), connection, {S(kMargin+22), S(137), split-S(4), S(163)}, left_text);
+    text(dc, app.body, p.secondary, L"ANSI   ·   87 keys   ·   RGB", {split+S(15), S(137), S(510), S(163)}, left_text);
+}
+
+void paint_card(HDC dc, int index, const Card &c) {
+    const auto &p = colors();
+    int x = card_x(index), y = kCardTop;
+    auto box = [=](int l, int t, int r, int b) { return area(x+l, y+t, x+r, y+b); };
+    const int end = kCardWidth - 20;
+    const COLORREF color = index ? p.violet : p.accent;
+    const COLORREF status = p.ink(c.tone);
+    RECT badge = box(0, 26, end, 52);
+    badge.left = badge.right - text_width(dc, app.label, c.pill) - S(36);
+    bool warning = !index && !app.keep_settings && !flashing();
+    {
+        G::Graphics g(dc);
+        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+        panel(g, box(0, 0, kCardWidth, kCardHeight));
+        round_rect(g, box(20, 18, 62, 60), S(12), mix(p.card, color, .12f));
+        icon(g, index ? Icon::Radio : Icon::Keyboard, S(x+29), S(y+27), S(24), color);
+        round_rect(g, badge, S(13), mix(p.card, status, app.dark_mode_on ? .14f : .105f));
+        if (c.tone == Tone::Success)
+            icon(g, Icon::Check, badge.left+S(9), S(y+32), S(14), status);
+        else
+            dot(g, badge.left+S(14), S(y+39), S(3), status);
+
+        round_rect(g, box(20, 76, end, 147), S(11), p.inset);
+        icon(g, Icon::Arrow, S(x+kCardWidth/2-10), S(y+102), S(20), mix(p.muted, p.inset, .26f));
+        G::Pen rule(gdip(p.border));
+        g.DrawLine(&rule, S(x+20), S(y+234), S(x+end), S(y+234));
+        icon(g, Icon::Info, S(x+20), S(y+247), S(16), warning ? p.warning : p.muted);
+        if (index) icon(g, Icon::Clock, S(x+20), S(y+305), S(17), p.muted);
+    }
+    text(dc, app.subtitle, p.text, c.title, box(74, 15, 230, 41), left_text);
+    text(dc, app.small, p.muted, c.subtitle, box(74, 40, end, 62), left_text);
+    badge.left += S(25);
+    badge.right -= S(7);
+    text(dc, app.label, status, c.pill, badge, left_text);
+
+    auto version = [&](int center, const std::wstring &name, const std::wstring &value, COLORREF ink) {
+        text(dc, app.small, p.muted, name, box(center-77, 84, center+77, 104), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        text(dc, app.big, ink, value, box(center-77, 102, center+77, 137), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    };
+    version(112, c.caption, c.installed, c.installed == L"—" ? p.muted : p.text);
+    version(kCardWidth-112, L"Bundled", c.bundled, color);
+    int top = 155;
+    for (int i = 0; i < 3; ++i) {
+        text(dc, app.small, p.muted, c.keys[i], box(20, top, 105, top+23), left_text);
+        text(dc, i == 2 ? app.mono : app.small, p.secondary, c.values[i], box(105, top, end, top+23), right_text);
+        top += 23;
+    }
+    text(dc, app.small, warning ? p.warning : p.secondary, c.hint, box(44, 246, end, 296), DT_WORDBREAK | DT_END_ELLIPSIS);
+    if (index) text(dc, app.small, p.muted, L"About 2 minutes", box(45, 294, 200, 333), left_text);
+}
+
+void paint_activity(HDC dc) {
+    const auto &p = colors();
+    const int left = kMargin+20, right = kWidth-kMargin-20, top = kLogTop;
+    const bool progress = app.permille >= 0;
+    const bool failure = app.status_tone == Tone::Error || !app.bundle.ok;
+    COLORREF status = failure ? p.error : p.ink(app.status_tone);
+    const COLORREF progress_ink = failure ? p.error : app.status_tone == Tone::Success ? p.success : p.accent;
+    const bool idle = !failure && !progress && !logger.path.empty();
+    int path_x = S(right) - text_width(dc, app.small, logger.path);
+    if (path_x < S(left+160)) path_x = S(left+160);
+    {
+        G::Graphics g(dc);
+        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+        panel(g, area(kMargin, top, kWidth-kMargin, kLogBottom));
+        icon(g, Icon::Activity, S(left), S(top+13), S(19), p.accent);
+        RECT bar = area(left, top+42, right, top+47);
+        if (progress) {
+            round_rect(g, bar, S(3), p.track);
+            bar.right = bar.left + MulDiv(bar.right-bar.left, app.permille, 1000);
+            if (bar.right > bar.left) {
+                round_rect(g, bar, S(3), progress_ink);
+            }
+        } else {
+            G::Pen rule(gdip(p.border));
+            g.DrawLine(&rule, (int)bar.left, (int)bar.top, (int)bar.right, (int)bar.top);
+        }
+        if (idle) icon(g, Icon::Folder, path_x-S(22), S(top+14), S(15), p.muted);
+    }
+    text(dc, app.mid, p.text, L"Activity", area(left+28, top, left+147, top+43), left_text);
+    if (idle) {
+        text(dc, app.small, p.muted, logger.path, {path_x, S(top), S(right), S(top+43)},
+             DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_PATH_ELLIPSIS);
         return;
     }
-    int x = r.left + S(20), half = (r.left + r.right) / 2 + S(10);
-    text(dc, app.label, palette::text, c.title, {x, r.top + S(16), r.right, r.top + S(32)}, DT_LEFT | DT_SINGLELINE);
-    text(dc, app.small, palette::muted, c.subtitle, {x, r.top + S(34), r.right - S(120), r.top + S(50)}, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    RECT pill = pill_rect(dc, r, c.pill);
-    pill.left += S(22);
-    pill.right -= S(10);
-    text(dc, app.label, c.pill_color, c.pill, pill, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    text(dc, app.big, palette::text, c.installed, {x - S(2), r.top + S(56), half - S(10), r.top + S(100)}, DT_LEFT | DT_SINGLELINE);
-    text(dc, app.small, palette::muted, c.caption, {x, r.top + S(100), half, r.top + S(116)}, DT_LEFT | DT_SINGLELINE);
-    text(dc, app.small, palette::muted, L"bundled", {half, r.top + S(70), r.right - S(20), r.top + S(86)}, DT_LEFT | DT_SINGLELINE);
-    text(dc, app.mid, palette::text2, c.bundled, {half, r.top + S(86), r.right - S(20), r.top + S(112)}, DT_LEFT | DT_SINGLELINE);
-    for (int i = 0; i < 3; ++i) {
-        int y = r.top + S(138) + i * S(24);
-        text(dc, app.small, palette::muted, c.keys[i], {x, y, x + S(80), y + S(20)}, DT_LEFT | DT_SINGLELINE);
-        text(dc, app.body, palette::text2, c.values[i], {x + S(80), y - S(1), r.right - S(20), y + S(20)},
-             DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    }
-    RECT inner = {hint.left + S(12), hint.top + S(9), hint.right - S(12), hint.bottom - S(6)};
-    text(dc, app.small, palette::text2, c.hint, inner, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS);
+    text(dc, app.button, status, app.bundle.ok ? app.status : app.bundle.problem,
+         area(left+148, top, right-(progress ? 60 : 0), top+43), right_text);
+    if (progress)
+        text(dc, app.button, progress_ink, format(L"%d%%", app.permille/10),
+             area(right-58, top, right, top+43), right_text);
 }
 
-void paint(HDC target, const RECT &client) {
+void paint(HDC target, const RECT &client, const RECT &dirty) {
     HDC dc = CreateCompatibleDC(target);
     HBITMAP bitmap = CreateCompatibleBitmap(target, client.right, client.bottom);
     HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
     SetBkMode(dc, TRANSPARENT);
-    HBRUSH bg = CreateSolidBrush(palette::bg);
-    FillRect(dc, &client, bg);
+    HBRUSH bg = CreateSolidBrush(colors().bg);
+    FillRect(dc, &dirty, bg);
     DeleteObject(bg);
-
-    Card cards[2] = {keyboard_card(), radio_card()};
-    RECT log_card = {S(kMargin), S(kLogTop), S(kWidth - kMargin), client.bottom - S(kMargin)};
-    RECT bar = {S(kMargin), S(kStatusTop + 30), S(kWidth - kMargin), S(kStatusTop + 36)};
-    {
-        G::Graphics g(dc);
-        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
-        g.SetPixelOffsetMode(G::PixelOffsetModeHalf);
-        G::LinearGradientBrush glow(G::Point(0, 0), G::Point(0, S(96)), gdip(RGB(24, 34, 58), 255), gdip(palette::bg, 255));
-        g.FillRectangle(&glow, 0, 0, client.right, S(96));
-        for (int i = 0; i < 2; ++i) paint_card(&g, dc, card_rect(i), cards[i]);
-        round_rect(g, bar, S(3), palette::inset);
-        if (app.permille >= 0) {
-            RECT fill = bar;
-            fill.right = bar.left + (int)((long long)(bar.right - bar.left) * app.permille / 1000);
-            if (fill.right - fill.left >= S(6)) {
-                COLORREF color = app.status_color == palette::red ? palette::red : app.permille >= 1000 ? palette::green : palette::accent;
-                round_rect(g, fill, S(3), color);
-            }
-        }
-        round_rect(g, log_card, S(14), palette::card, palette::border);
+    // Progress reports only invalidate the activity strip.
+    if (dirty.top < S(kLogTop)) {
+        paint_header(dc);
+        paint_card(dc, 0, keyboard_card());
+        paint_card(dc, 1, radio_card());
     }
-    if (app.header_icon) DrawIconEx(dc, S(kMargin), S(26), app.header_icon, S(44), S(44), 0, nullptr, DI_NORMAL);
-    text(dc, app.title, palette::text, L"K1 Max Firmware Updater", {S(82), S(24), S(kWidth - 220), S(54)}, DT_LEFT | DT_SINGLELINE);
-    std::wstring subtitle = L"Bundled: keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" · radio " + widen(K1_BUNDLE_RADIO_VERSION) +
-                            L" · USB";
-    if (!app.bundle.ok) subtitle = app.bundle.problem;
-    text(dc, app.subtitle, app.bundle.ok ? palette::text2 : palette::red, subtitle, {S(82), S(54), S(kWidth - 220), S(74)},
-         DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    for (int i = 0; i < 2; ++i) paint_card(nullptr, dc, card_rect(i), cards[i]);
-    text(dc, app.body, app.status_color, app.status, {S(kMargin), S(kStatusTop), S(kWidth - 120), S(kStatusTop + 22)},
-         DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    if (app.permille >= 0)
-        text(dc, app.body, palette::text2, format(L"%d%%", app.permille / 10), {S(kWidth - 120), S(kStatusTop), S(kWidth - kMargin), S(kStatusTop + 22)},
-             DT_RIGHT | DT_SINGLELINE);
-    text(dc, app.label, palette::text, L"ACTIVITY", {log_card.left + S(18), log_card.top + S(12), log_card.left + S(200), log_card.top + S(28)},
-         DT_LEFT | DT_SINGLELINE);
-    if (!logger.path.empty())
-        text(dc, app.small, palette::muted, logger.path, {log_card.left + S(200), log_card.top + S(12), log_card.right - S(18), log_card.top + S(28)},
-             DT_RIGHT | DT_SINGLELINE | DT_PATH_ELLIPSIS);
+    if (dirty.bottom >= S(kLogTop)) paint_activity(dc);
 
-    BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
+    BitBlt(target, dirty.left, dirty.top, dirty.right-dirty.left, dirty.bottom-dirty.top, dc, dirty.left, dirty.top, SRCCOPY);
     SelectObject(dc, old_bitmap);
     DeleteObject(bitmap);
     DeleteDC(dc);
@@ -517,9 +598,11 @@ void paint(HDC target, const RECT &client) {
 
 /* ---- Owner-drawn buttons ------------------------------------------------------ */
 
-enum Style { PRIMARY, GHOST, TOGGLE };
-
 LRESULT CALLBACK button_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_SETCURSOR && IsWindowEnabled(hwnd)) {
+        SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32649)));
+        return TRUE;
+    }
     if (msg == WM_MOUSEMOVE && !GetWindowLongPtrW(hwnd, GWLP_USERDATA)) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 1);
         TRACKMOUSEEVENT track = {};
@@ -537,85 +620,111 @@ LRESULT CALLBACK button_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
-HWND make_button(int id, const wchar_t *label) {
-    HWND b = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 10, 10, app.window,
+HWND make_button(HWND parent, int id, const wchar_t *label) {
+    HWND b = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 10, 10, parent,
                              (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
     SetWindowSubclass(b, button_proc, 1, 0);
     return b;
 }
 
 void draw_button(const DRAWITEMSTRUCT *di) {
-    RECT r = di->rcItem;
-    int w = r.right - r.left, h = r.bottom - r.top;
+    const auto &p = colors();
+    UINT id = di->CtlID;
+    bool theme = id == ID_LIGHT || id == ID_DARK;
+    bool selected = theme && ((id == ID_DARK) == app.dark_mode_on);
+    bool primary = id == ID_FLASH_KB || id == ID_FLASH_RADIO || id == ID_CONFIRM;
+    bool disabled = di->itemState & ODS_DISABLED, pressed = di->itemState & ODS_SELECTED;
+    bool hot = !disabled && GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0;
+    bool focus = (di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT);
+    int w = di->rcItem.right - di->rcItem.left, h = di->rcItem.bottom - di->rcItem.top;
     HDC dc = CreateCompatibleDC(di->hDC);
     HBITMAP bitmap = CreateCompatibleBitmap(di->hDC, w, h);
     HGDIOBJ old = SelectObject(dc, bitmap);
     SetBkMode(dc, TRANSPARENT);
-    Style style = di->CtlID == ID_KEEP ? TOGGLE : (di->CtlID == ID_HELP || di->CtlID == ID_RESCAN) ? GHOST : PRIMARY;
-    COLORREF surface = style == GHOST ? palette::bg : palette::card;
     RECT box = {0, 0, w, h};
-    HBRUSH brush = CreateSolidBrush(surface);
+    HBRUSH brush = CreateSolidBrush(theme ? p.track : p.card);
     FillRect(dc, &box, brush);
     DeleteObject(brush);
-    bool disabled = di->itemState & ODS_DISABLED, pressed = di->itemState & ODS_SELECTED;
-    bool hot = GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0, focus = (di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT);
     wchar_t label[64] = {};
     GetWindowTextW(di->hwndItem, label, 64);
-    COLORREF ink = palette::text;
+    COLORREF ink = disabled ? p.muted : p.secondary;
+    HFONT font = id == ID_KEEP ? app.body : app.button;
+    int side = S(theme ? 16 : 17);
+    int start = (w - side - S(8) - text_width(dc, font, label))/2;
     {
         G::Graphics g(dc);
         g.SetSmoothingMode(G::SmoothingModeAntiAlias);
-        g.SetPixelOffsetMode(G::PixelOffsetModeHalf);
-        RECT inner = {1, 1, w - 1, h - 1};
-        if (style == PRIMARY) {
-            COLORREF fill = disabled ? palette::inset : pressed ? palette::accent_down : hot ? palette::accent_hot : palette::accent;
-            round_rect(g, inner, S(9), fill, disabled ? palette::border : CLR_INVALID);
-            ink = disabled ? palette::muted : RGB(255, 255, 255);
-        } else if (style == GHOST) {
-            round_rect(g, inner, S(9), hot || pressed ? palette::inset : palette::bg, palette::border);
-            ink = disabled ? palette::muted : palette::text2;
+        RECT inner = {1, 1, w-1, h-1};
+        if (id == ID_KEEP) {
+            int th = S(21), tw = S(37), ty = (h-th)/2;
+            RECT track = {S(2), ty, S(2)+tw, ty+th};
+            COLORREF fill = app.keep_settings ? (hot ? p.hot : p.action) : p.muted;
+            round_rect(g, track, th/2, disabled ? mix(p.track, fill, .4f) : fill);
+            int radius = (th-S(6))/2;
+            dot(g, app.keep_settings ? track.right-th/2 : track.left+th/2, h/2, radius, RGB(255,255,255));
+            box.left = S(48);
+            if (hot) ink = p.accent;
         } else {
-            bool on = app.keep_settings;
-            int th = S(20), tw = S(36), ty = (h - th) / 2;
-            RECT track = {1, ty, 1 + tw, ty + th};
-            round_rect(g, track, th / 2, disabled ? palette::inset : on ? palette::accent : palette::inset, on && !disabled ? CLR_INVALID : palette::border);
-            float knob = (float)(th - S(6));
-            float kx = on ? (float)(track.right - S(3)) - knob : (float)(track.left + S(3));
-            G::SolidBrush white(gdip(disabled ? palette::muted : RGB(245, 247, 250)));
-            g.FillEllipse(&white, kx, (float)(ty + S(3)), knob, knob);
-            ink = disabled ? palette::muted : hot ? palette::text : palette::text2;
+            Icon symbol = Icon::Upload;
+            if (primary) {
+                COLORREF fill = disabled ? p.track : pressed ? p.down : hot ? p.hot : p.action;
+                round_rect(g, inner, S(10), fill);
+                if (!disabled) ink = RGB(255, 255, 255);
+            } else if (theme) {
+                symbol = id == ID_DARK ? Icon::Moon : Icon::Sun;
+                if (selected || hot) round_rect(g, inner, S(9), selected ? p.card : mix(p.track, p.card, .55f));
+                if (selected) ink = p.accent;
+            } else {
+                symbol = id == ID_RESCAN ? Icon::Rescan : Icon::Help;
+                round_rect(g, inner, S(9), pressed ? p.track : hot ? p.inset : p.card, hot ? p.accent : p.border);
+                if (hot) ink = p.accent;
+            }
+            if (id == IDCANCEL) {
+                box.left = start + (side + S(8))/2;
+            } else {
+                icon(g, symbol, start, (h-side)/2, side, ink);
+                box.left = start + side + S(8);
+            }
         }
-        if (focus && style != TOGGLE) {
-            G::Pen ring(gdip(palette::accent_hot, 160), 1.0f);
-            g.DrawRectangle(&ring, 2.5f, 2.5f, (float)w - 5.0f, (float)h - 5.0f);
-        }
+        if (focus) round_rect(g, {S(2), S(2), w-S(2), h-S(2)}, S(8), CLR_INVALID, primary ? ink : p.accent);
     }
-    RECT tr = box;
-    if (style == TOGGLE) {
-        tr.left = S(46);
-        text(dc, app.body, ink, label, tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    } else {
-        text(dc, app.button, ink, label, tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    }
-    BitBlt(di->hDC, r.left, r.top, w, h, dc, 0, 0, SRCCOPY);
+    text(dc, font, ink, label, box, left_text);
+    BitBlt(di->hDC, di->rcItem.left, di->rcItem.top, w, h, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
     DeleteObject(bitmap);
     DeleteDC(dc);
 }
 
-void layout_children() {
-    RECT kb = card_rect(0), radio = card_rect(1);
-    int bh = S(38), bw = S(168), y = kb.bottom - S(20) - bh;
-    MoveWindow(app.flash_kb, kb.right - S(20) - bw, y, bw, bh, TRUE);
-    MoveWindow(app.keep, kb.left + S(20), y, S(170), bh, TRUE);
-    MoveWindow(app.flash_radio, radio.right - S(20) - bw, y, bw, bh, TRUE);
-    MoveWindow(app.help, S(kWidth - kMargin - 84), S(32), S(84), S(32), TRUE);
-    MoveWindow(app.rescan, S(kWidth - kMargin - 84 - 10 - 92), S(32), S(92), S(32), TRUE);
+void update_log_scrollbar() {
+    HDC dc = GetDC(app.log);
+    HGDIOBJ old = SelectObject(dc, app.mono);
+    TEXTMETRICW tm = {};
+    GetTextMetricsW(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(app.log, dc);
     RECT client;
-    GetClientRect(app.window, &client);
-    MoveWindow(app.log, S(kMargin + 18), S(kLogTop + 36), S(kWidth - 2 * kMargin - 36), client.bottom - S(kMargin) - S(kLogTop + 36) - S(12), TRUE);
-    for (HWND w : {app.flash_kb, app.keep, app.flash_radio, app.help, app.rescan, app.log})
+    GetClientRect(app.log, &client);
+    ShowScrollBar(app.log, SB_VERT, SendMessageW(app.log, EM_GETLINECOUNT, 0, 0) * tm.tmHeight > client.bottom);
+}
+
+void layout_children() {
+    auto place = [](HWND w, RECT r) {
+        MoveWindow(w, r.left, r.top, r.right-r.left, r.bottom-r.top, TRUE);
         SendMessageW(w, WM_SETFONT, (WPARAM)(w == app.log ? app.mono : app.button), TRUE);
+    };
+    int bottom = kCardTop + kCardHeight - 16;
+    for (int i = 0; i < 2; ++i) {
+        int end = card_x(i) + kCardWidth - 19;
+        place(i ? app.flash_radio : app.flash_kb, area(end-181, bottom-42, end, bottom));
+    }
+    place(app.keep, area(kMargin+18, bottom-42, kMargin+192, bottom));
+    place(app.rescan, area(kThemeX-226, 15, kThemeX-123, 51));
+    place(app.help, area(kThemeX-115, 15, kThemeX-35, 51));
+    place(app.light_mode, area(kThemeX+3, 17, kThemeX+84, 49));
+    place(app.dark_mode, area(kThemeX+84, 17, kThemeX+165, 49));
+    place(app.log, area(kMargin+20, kLogTop+53, kWidth-kMargin-20, kLogBottom-8));
+    SendMessageW(app.log, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(0, S(4)));
+    update_log_scrollbar();
 }
 
 void refresh() {
@@ -637,13 +746,14 @@ void append_log(const std::wstring &line) {
     SendMessageW(app.log, EM_SETSEL, length, length);
     std::wstring out = (length ? L"\r\n" : L"") + line;
     SendMessageW(app.log, EM_REPLACESEL, FALSE, (LPARAM)out.c_str());
+    update_log_scrollbar();
 }
 
-void set_status(const std::wstring &status, COLORREF color, int permille) {
+void set_status(const std::wstring &status, Tone tone, int permille) {
     app.status = status;
-    app.status_color = color;
+    app.status_tone = tone;
     app.permille = permille;
-    RECT strip = {0, S(kStatusTop - 4), S(kWidth), S(kStatusTop + 40)};
+    RECT strip = {0, S(kLogTop), S(kWidth), S(kLogTop + 48)};
     InvalidateRect(app.window, &strip, FALSE);
 }
 
@@ -752,7 +862,7 @@ void start_job(Job job, bool read_radio = false) {
     if (!thread) {
         delete w;
         app.job = JOB_NONE;
-        set_status(L"Cannot start a worker thread", palette::red, -1);
+        set_status(L"Cannot start a worker thread", Tone::Error, -1);
         return;
     }
     CloseHandle(thread);
@@ -831,17 +941,17 @@ void on_done(DoneResult *r) {
     app.job = JOB_NONE;
     if (r->ok) {
         if (r->job == JOB_KEYBOARD) {
-            set_status(L"Keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" written and verified · keyboard restarting", palette::green, 1000);
+            set_status(L"Keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" written and verified · keyboard restarting", Tone::Success, 1000);
             app.last_keyboard_version = K1_BUNDLE_KB_VERSION;
             logger.write(K1_LOG_INFO, std::string("Keyboard firmware ") + K1_BUNDLE_KB_VERSION + " installed");
         } else {
-            set_status(L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" installed and running", palette::green, 1000);
+            set_status(L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" installed and running", Tone::Success, 1000);
             app.radio_version = K1_BUNDLE_RADIO_VERSION;
             app.radio = Radio::Known;
             logger.write(K1_LOG_INFO, std::string("Radio firmware ") + K1_BUNDLE_RADIO_VERSION + " installed");
         }
     } else {
-        set_status(L"Failed: " + widen(r->message), palette::red, app.permille < 0 ? 0 : app.permille);
+        set_status(L"Failed: " + widen(r->message), Tone::Error, app.permille < 0 ? 0 : app.permille);
         logger.write(K1_LOG_INFO, "FAILED: " + r->message);
         if (r->job == JOB_RADIO) app.radio = Radio::Unknown;
     }
@@ -863,53 +973,25 @@ void on_progress(int stage, uint32_t done, uint32_t total) {
         case STAGE_VERIFY: status = format(L"Verifying %u / %u KiB", done / 1024, (total + 1023) / 1024); break;
         default: status = L"Transferring block " + grouped(done) + L" / " + grouped(total); break;
     }
-    set_status(status, palette::text, permille);
+    set_status(status, Tone::Normal, permille);
 }
 
 /* ---- Commands ------------------------------------------------------------------ */
 
-void show_help() {
-    MessageBoxW(app.window,
-                L"KEYBOARD  (STM32 bootloader, USB DFU)\n"
-                L"1. Unplug the USB cable.\n"
-                L"2. Remove the Space keycap.\n"
-                L"3. Hold the reset button beneath it and plug in USB. Release after 2 s.\n"
-                L"    Alternative: hold Esc while plugging in (this resets settings).\n"
-                L"4. The card shows \"DFU ready\". Press Flash keyboard.\n"
-                L"The keyboard restarts by itself when the image is verified.\n"
-                L"If a flash is interrupted, enter DFU again and repeat: the bootloader is in ROM.\n\n"
-                L"Driver (once per PC): the bootloader \"STM32 BOOTLOADER\" (0483:DF11) needs WinUSB.\n"
-                L"Device Manager › STM32 BOOTLOADER › Update driver › Browse my computer ›\n"
-                L"Let me pick › Universal Serial Bus devices › WinUsb Device › Next.\n"
-                L"Zadig (WinUSB) or QMK Toolbox (Install drivers) also work.\n\n"
-                L"RADIO  (LKBT51, through the keyboard)\n"
-                L"1. Flash the keyboard first if it shows Update.\n"
-                L"2. Mode switch: BT. Keep the USB cable connected.\n"
-                L"3. Press Flash radio. Takes about 2 minutes; do not type or unplug.\n"
-                L"Uses the keyboard's maintenance mode (hardware reset, not a factory reset).\n\n"
-                L"Logs: %LOCALAPPDATA%\\K1MaxUpdater\\logs",
-                L"K1 Max Firmware Updater — Help", MB_OK | MB_ICONINFORMATION);
-}
+void theme_caption(HWND hwnd);
+#include "dialogs.inc"
 
 void flash_keyboard() {
-    if (!keyboard_flash_ready()) return;
-    std::wstring prompt = L"Write keyboard firmware " + widen(K1_BUNDLE_KB_VERSION) + L" (" + grouped(K1_BUNDLE_KB_SIZE) +
-                          L" B) to the STM32 bootloader?\n\nSettings: " + (app.keep_settings ? L"kept (VIA keymap, lighting)" : L"reset to defaults") +
-                          L"\n\nDo not unplug until the keyboard restarts.";
-    if (MessageBoxW(app.window, prompt.c_str(), L"Flash keyboard", MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) return;
+    if (!keyboard_flash_ready() || !dialogs::confirm_keyboard() || app.preview) return;
     logger.write(K1_LOG_INFO, std::string("Flashing keyboard firmware ") + K1_BUNDLE_KB_VERSION + (app.keep_settings ? ", keeping settings" : ", resetting settings"));
-    set_status(L"Opening bootloader", palette::text, 0);
+    set_status(L"Opening bootloader", Tone::Normal, 0);
     start_job(JOB_KEYBOARD);
 }
 
 void flash_radio() {
-    if (!radio_flash_ready()) return;
-    std::wstring prompt = L"Update the radio to " + widen(K1_BUNDLE_RADIO_VERSION) + L"?\n\nInstalled: " +
-                          (app.radio_version.empty() ? std::wstring(L"unknown") : widen(app.radio_version)) +
-                          L"\nMode switch BT, USB connected. Takes about 2 minutes.\nDo not type, switch modes or unplug.";
-    if (MessageBoxW(app.window, prompt.c_str(), L"Flash radio", MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) return;
+    if (!radio_flash_ready() || !dialogs::confirm_radio() || app.preview) return;
     logger.write(K1_LOG_INFO, std::string("Flashing radio firmware ") + K1_BUNDLE_RADIO_VERSION);
-    set_status(L"Entering radio maintenance mode", palette::text, 0);
+    set_status(L"Entering radio maintenance mode", Tone::Normal, 0);
     start_job(JOB_RADIO);
 }
 
@@ -925,44 +1007,100 @@ UINT window_dpi(HWND hwnd) {
     return dpi ? dpi : 96;
 }
 
-void fit_window(HWND hwnd) {
-    RECT r = {0, 0, S(kWidth), S(kHeight)};
+void fit_window(HWND hwnd, UINT dpi, const RECT *suggested = nullptr) {
+    // Scale the client area to the current monitor without putting controls
+    // under the taskbar on short displays. The frame keeps its native DPI.
+    RECT frame = {};
     DWORD style = (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE), ex = (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     using Fn = BOOL(WINAPI *)(LPRECT, DWORD, BOOL, DWORD, UINT);
     static Fn adjust = reinterpret_cast<Fn>(reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "AdjustWindowRectExForDpi")));
-    if (adjust) adjust(&r, style, FALSE, ex, app.dpi);
-    else AdjustWindowRectEx(&r, style, FALSE, ex);
-    SetWindowPos(hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (adjust) adjust(&frame, style, FALSE, ex, dpi);
+    else AdjustWindowRectEx(&frame, style, FALSE, ex);
+    const int frame_w = frame.right-frame.left, frame_h = frame.bottom-frame.top;
+    HMONITOR monitor = suggested ? MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST)
+                                 : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) SystemParametersInfoW(SPI_GETWORKAREA, 0, &info.rcWork, 0);
+    const RECT &work = info.rcWork;
+    int max_w = (work.right-work.left-frame_w)*96/kWidth;
+    int max_h = (work.bottom-work.top-frame_h)*96/kHeight;
+    app.dpi = (UINT)std::clamp((int)dpi, 72, std::max(72, std::min(max_w, max_h)));
+    int w = S(kWidth) + frame_w, h = S(kHeight) + frame_h;
+    int left = suggested ? (int)suggested->left : (work.left+work.right-w)/2;
+    int top = suggested ? (int)suggested->top : (work.top+work.bottom-h)/2;
+    left = std::max((int)work.left, std::min(left, (int)work.right-w));
+    top = std::max((int)work.top, std::min(top, (int)work.bottom-h));
+    SetWindowPos(hwnd, nullptr, left, top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void dark_title_bar(HWND hwnd) {
+constexpr wchar_t preference_key[] = L"Software\\K1MaxUpdater";
+
+[[maybe_unused]] bool saved_dark_mode() {
+    DWORD value = 0, size = sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER, preference_key, L"DarkMode", RRF_RT_REG_DWORD,
+                        nullptr, &value, &size) == ERROR_SUCCESS && value == 1;
+}
+
+void theme_caption(HWND hwnd) {
     HMODULE dwm = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!dwm) return;
     using Fn = HRESULT(WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
     auto set = reinterpret_cast<Fn>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmSetWindowAttribute")));
-    BOOL on = TRUE;
-    if (set && FAILED(set(hwnd, 20, &on, sizeof(on)))) set(hwnd, 19, &on, sizeof(on));
+    if (set) {
+        BOOL on = app.dark_mode_on;
+        if (FAILED(set(hwnd, 20, &on, sizeof(on)))) set(hwnd, 19, &on, sizeof(on));
+        // Explicit caption colors on Windows 11. Earlier builds ignore them.
+        const auto &p = colors();
+        set(hwnd, 35, &p.card, sizeof(COLORREF));
+        set(hwnd, 36, &p.text, sizeof(COLORREF));
+    }
+    FreeLibrary(dwm);
+}
+
+void apply_theme() {
+    if (app.card_brush) DeleteObject(app.card_brush);
+    app.card_brush = CreateSolidBrush(colors().card);
+    SetWindowTheme(app.log, app.dark_mode_on ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+    theme_caption(app.window);
+    RedrawWindow(app.window, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+}
+
+void select_theme(bool dark_mode) {
+    if (app.dark_mode_on == dark_mode) return;
+    app.dark_mode_on = dark_mode;
+    apply_theme();
+    if (!app.preview) {
+        DWORD value = dark_mode;
+        if (RegSetKeyValueW(HKEY_CURRENT_USER, preference_key, L"DarkMode", REG_DWORD, &value, sizeof(value)) != ERROR_SUCCESS)
+            logger.write(K1_LOG_DETAIL, "Could not save theme preference");
+    }
 }
 
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CREATE: {
             app.window = hwnd;
-            app.dpi = window_dpi(hwnd);
+            fit_window(hwnd, window_dpi(hwnd));
             create_fonts();
-            app.card_brush = CreateSolidBrush(palette::card);
-            app.flash_kb = make_button(ID_FLASH_KB, L"Flash keyboard");
-            app.flash_radio = make_button(ID_FLASH_RADIO, L"Flash radio");
-            app.keep = make_button(ID_KEEP, L"Keep settings");
-            app.help = make_button(ID_HELP, L"Help");
-            app.rescan = make_button(ID_RESCAN, L"Rescan");
+            const uint8_t *png;
+            size_t size;
+            if (resource(IDR_BOARD_ART, &png, &size)) {
+                app.art_stream = SHCreateMemStream(png, (UINT)size);
+                if (app.art_stream) app.art = G::Image::FromStream(app.art_stream);
+            }
+            app.rescan = make_button(hwnd, ID_RESCAN, L"Rescan");
+            app.help = make_button(hwnd, ID_HELP, L"Help");
+            app.light_mode = make_button(hwnd, ID_LIGHT, L"Light");
+            app.dark_mode = make_button(hwnd, ID_DARK, L"Dark");
+            app.keep = make_button(hwnd, ID_KEEP, L"Keep settings");
+            app.flash_kb = make_button(hwnd, ID_FLASH_KB, L"Flash keyboard");
+            app.flash_radio = make_button(hwnd, ID_FLASH_RADIO, L"Flash radio");
             app.log = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
                                       0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)ID_LOG, GetModuleHandleW(nullptr), nullptr);
-            SetWindowTheme(app.log, L"DarkMode_Explorer", nullptr);
-            SendMessageW(app.log, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(0, S(4)));
-            dark_title_bar(hwnd);
-            fit_window(hwnd);
+            apply_theme();
             layout_children();
+            if (app.preview) return 0;
             logger.open(hwnd);
             logger.write(K1_LOG_INFO, std::string("Bundled keyboard ") + K1_BUNDLE_KB_VERSION + ", radio " + K1_BUNDLE_RADIO_VERSION);
             if (!app.bundle.ok) logger.write(K1_LOG_INFO, narrow_utf8(app.bundle.problem));
@@ -972,12 +1110,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_DPICHANGED: {
-            app.dpi = HIWORD(wp);
+            fit_window(hwnd, HIWORD(wp), reinterpret_cast<const RECT *>(lp));
             create_fonts();
-            const RECT *suggested = reinterpret_cast<const RECT *>(lp);
-            SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
-                         suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
-            fit_window(hwnd);
             layout_children();
             refresh();
             return 0;
@@ -1006,9 +1140,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wp)) {
+                case ID_LIGHT: select_theme(false); break;
+                case ID_DARK: select_theme(true); break;
                 case ID_FLASH_KB: flash_keyboard(); break;
                 case ID_FLASH_RADIO: flash_radio(); break;
-                case ID_HELP: show_help(); break;
+                case ID_HELP: dialogs::help(); break;
                 case ID_KEEP:
                     app.keep_settings = !app.keep_settings;
                     refresh();
@@ -1027,8 +1163,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLOREDIT:
             if ((HWND)lp == app.log) {
-                SetTextColor((HDC)wp, palette::text2);
-                SetBkColor((HDC)wp, palette::card);
+                SetTextColor((HDC)wp, colors().secondary);
+                SetBkColor((HDC)wp, colors().card);
                 return (LRESULT)app.card_brush;
             }
             break;
@@ -1039,14 +1175,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             HDC dc = BeginPaint(hwnd, &ps);
             RECT client;
             GetClientRect(hwnd, &client);
-            paint(dc, client);
+            paint(dc, client, ps.rcPaint);
             EndPaint(hwnd, &ps);
             return 0;
         }
         case WM_CLOSE:
             if (flashing()) {
-                MessageBoxW(hwnd, L"A flash is in progress. Wait until it finishes; interrupting it can leave the device in update mode.",
-                            L"Flash in progress", MB_OK | MB_ICONWARNING);
+                dialogs::busy_notice();
                 return 0;
             }
             DestroyWindow(hwnd);
@@ -1084,8 +1219,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
     app.bundle = load_bundle();
 #ifdef K1_PREVIEW
     app.preview = true;
+    app.dark_mode_on = command_line && wcsstr(command_line, L"--dark");
 #else
     (void)command_line;
+    app.dark_mode_on = saved_dark_mode();
 #endif
 
     WNDCLASSEXW wc = {};
@@ -1098,11 +1235,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
     wc.hbrBackground = nullptr;
     wc.lpszClassName = L"K1MaxFirmwareUpdater";
     RegisterClassExW(&wc);
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"K1 Max Firmware Updater", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"K1 Max Firmware Updater", WS_CLIPCHILDREN | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 900, 760, nullptr, nullptr, instance, nullptr);
     if (!hwnd) return 1;
 #ifdef K1_PREVIEW
     preview_state(command_line ? command_line : L"");
+    if (command_line && wcsstr(command_line, L"--check")) {
+        int result = check_preview() ? 0 : 1;
+        DestroyWindow(hwnd);
+        return result;
+    }
 #endif
     ShowWindow(hwnd, show);
     UpdateWindow(hwnd);
@@ -1113,6 +1255,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
             DispatchMessageW(&msg);
         }
     }
+    delete app.art;
+    if (app.art_stream) app.art_stream->Release();
+    DeleteObject(app.card_brush);
     G::GdiplusShutdown(gdiplus);
     if (single) CloseHandle(single);
     return 0;
