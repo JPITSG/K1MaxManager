@@ -91,11 +91,13 @@ void preview_state(const std::wstring &command_line) {
         state=L"current";
     }
     append_log(L"21:14:02  Bundled keyboard " + widen(K1_BUNDLE_KB_VERSION) + L", radio " + widen(K1_BUNDLE_RADIO_VERSION));
-    if (state == L"update" || state == L"radio") {
-        keyboard(0x0100, K1_TRANSPORT_BT);
+    if (state == L"update" || state == L"radio" || state == L"ready") {
+        // 1.0.0 is stock firmware; "ready" is an enrolled keyboard one release behind.
+        keyboard(state == L"ready" ? 0x0009 : state == L"radio" ? bcd : 0x0100, K1_TRANSPORT_BT);
+        app.probe.boot_slot = state == L"ready" ? 'A' : 0;
         app.radio = Radio::Known;
         app.radio_version = "0.2.7";
-        append_log(L"21:14:03  Keyboard detected, firmware 1.0.0");
+        append_log(L"21:14:03  Keyboard detected, firmware " + widen(keyboard_version()));
         append_log(L"21:14:05  Radio firmware 0.2.7");
     } else if (state == L"current" || state == L"complete" || state == L"ble" || state == L"blebusy" || state == L"blepartial") {
         keyboard(bcd,K1_TRANSPORT_BT);
@@ -128,8 +130,9 @@ void preview_state(const std::wstring &command_line) {
         app.radio = Radio::Known;
         app.radio_version = K1_BUNDLE_RADIO_VERSION;
         app.probe.boot_slot = app.service.live ? 'B' : 'A';
-        app.stage_note = L"Setup complete. Choose Radio via BT.";
+        app.stage_note = L"Setup complete. Update the radio next, with Bluetooth in its row.";
         app.stage_tone = Tone::Info;
+        app.note_for = NoteFor::Keyboard;
         append_log(L"21:15:40  Keyboard firmware " + widen(K1_SETUP_VERSION) + L" installed");
     }
     if (state == L"waking" || state == L"authorizing") {
@@ -148,6 +151,7 @@ void preview_state(const std::wstring &command_line) {
     if (state == L"ota" || state == L"reboot" || state == L"installed" || state == L"rollback") {
         app.action = BluetoothAction::Install;
         app.stage_tone = Tone::Info;
+        app.note_for = NoteFor::Keyboard;
         if (state == L"ota" || state == L"reboot") {
             app.job = JOB_BLE;
             app.stage_receiving = true;
@@ -168,12 +172,13 @@ void preview_state(const std::wstring &command_line) {
         } else {
             app.stage_tone = Tone::Error;
             app.stage_note = L"Startup failed. Slot A recovered. Save the log and use USB.";
-            set_status(L"Update unconfirmed · see Activity",Tone::Error,995);
+            set_status(L"Update unconfirmed · see the log",Tone::Error,995);
         }
     }
     if (state == L"rfupload" || state == L"rfflash" || state == L"rfok" || state == L"rferror") {
         app.action = BluetoothAction::Radio;
         app.stage_tone = Tone::Info;
+        app.note_for = NoteFor::Radio;
         append_log(L"21:21:02  STM32: running " + widen(K1_BUNDLE_KB_VERSION) + L" in slot B.");
         if (state == L"rfupload" || state == L"rfflash") {
             app.job = JOB_BLE;
@@ -194,11 +199,12 @@ void preview_state(const std::wstring &command_line) {
         } else {
             app.stage_tone = Tone::Error;
             app.stage_note = L"Radio version unconfirmed. Check via USB.";
-            set_status(L"Update unconfirmed · see Activity",Tone::Error,-1);
+            set_status(L"Update unconfirmed · see the log",Tone::Error,-1);
         }
     }
     if (state == L"stage" || state == L"paused" || state == L"verified") {
         app.action = BluetoothAction::Stage;
+        app.note_for = NoteFor::Link;
         append_log(L"21:15:40  STM32: signature accepted. 0 of " + std::to_wstring(K1_PACKED_SIZE) + L" bytes already verified.");
         if (state == L"stage") {
             app.job = JOB_BLE;
@@ -260,35 +266,137 @@ void preview_state(const std::wstring &command_line) {
     refresh();
 }
 
+// --open=solar|service|help|flash|confirm shows that dialog, for screenshots.
+void preview_open(const std::wstring &command_line) {
+    const size_t at = command_line.find(L"--open=");
+    if (at == std::wstring::npos) return;
+    const std::wstring name = command_line.substr(at + 7, command_line.find(L' ', at + 7) - at - 7);
+    const UINT id = name == L"solar" ? ID_SOLAR : name == L"service" ? ID_MANAGE : name == L"help" ? ID_HELP :
+                    name == L"flash" ? ID_FLASH_KB : name == L"confirm" ? ID_SERVICE : 0;
+    if (id) PostMessageW(app.window, WM_COMMAND, id, 0);
+}
+
+// Every piece of text has room, and no button clips its label or covers
+// another. The pair of RGB segments share one border.
+bool check_layout() {
+    const Layout &l = app.layout;
+    RECT client;
+    GetClientRect(app.window, &client);
+    HDC dc = GetDC(app.window);
+    bool fits = l.activity.bottom <= client.bottom && l.log.bottom > l.log.top;
+    for (int i = 0; i < 3; ++i) {
+        const Row &row = app.rows[i];
+        if (text_width(dc, app.fonts.button, row.state) > l.column[4] - l.column[3] - S(19)) fits = false;
+        for (const auto &line : row.detail)
+            if (text_width(dc, app.fonts.detail, line) > l.detail_right - S(8) - l.column[4]) fits = false;
+        if (!row.note.empty() && text_width(dc, app.fonts.small, row.note) > l.content_right - (l.column[0] + S(68))) fits = false;
+    }
+    std::vector<RECT> placed;
+    for (HWND button = GetWindow(app.window, GW_CHILD); button; button = GetWindow(button, GW_HWNDNEXT)) {
+        if (button == app.log || !(GetWindowLongPtrW(button, GWL_STYLE) & WS_VISIBLE)) continue;
+        RECT r;
+        GetWindowRect(button, &r);
+        MapWindowPoints(nullptr, app.window, reinterpret_cast<POINT *>(&r), 2);
+        const std::wstring label = window_text(button);
+        const ButtonStyle style = button_style(GetDlgCtrlID(button), label);
+        if (r.left < 0 || r.top < 0 || r.right > client.right || r.bottom > client.bottom ||
+            button_content(dc, style, label) > r.right - r.left) fits = false;
+        for (const RECT &other : placed) {
+            RECT both;
+            if (IntersectRect(&both, &r, &other) && both.right - both.left > hairline()) fits = false;
+        }
+        placed.push_back(r);
+    }
+    ReleaseDC(app.window, dc);
+    return fits;
+}
+
+// The painted caption must answer like the system's.
+bool check_caption() {
+    auto hit = [](const RECT &r) {
+        POINT pt = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+        ClientToScreen(app.window, &pt);
+        return SendMessageW(app.window, WM_NCHITTEST, 0, MAKELPARAM(pt.x, pt.y));
+    };
+    const Chrome &c = app.layout.chrome;
+    return hit(c.close) == HTCLOSE && hit(c.maximize) == HTMAXBUTTON && hit(c.minimize) == HTMINBUTTON &&
+           hit(c.icon) == HTSYSMENU && hit({app.layout.connection.left, S(12), app.layout.connection.right, S(32)}) == HTCAPTION &&
+           hit({app.layout.table.left, app.layout.table.top, app.layout.table.right, app.layout.head.bottom}) == HTCLIENT;
+}
+
+// A dialog paints its own header: it closes, drags by the header and offers no
+// way to resize it, by mouse or from the system menu.
+bool check_dialog() {
+    static bool passed;
+    passed = false;
+    // A thread timer runs inside the dialog's own message loop.
+    const UINT_PTR timer = SetTimer(nullptr, 0, 50, [](HWND, UINT, UINT_PTR, DWORD) {
+        HWND dialog = nullptr;
+        EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM found) -> BOOL {
+            wchar_t name[16] = {};
+            GetClassNameW(w, name, 16);
+            if (GetWindow(w, GW_OWNER) != app.window || wcscmp(name, L"#32770")) return TRUE;
+            *reinterpret_cast<HWND *>(found) = w;
+            return FALSE;
+        }, (LPARAM)&dialog);
+        if (!dialog) return;
+        RECT window, client;
+        GetWindowRect(dialog, &window);
+        GetClientRect(dialog, &client);
+        auto hit = [dialog](int x, int y) {
+            POINT pt = {x, y};
+            ClientToScreen(dialog, &pt);
+            return SendMessageW(dialog, WM_NCHITTEST, 0, MAKELPARAM(pt.x, pt.y));
+        };
+        const RECT close = frame::dialog_chrome(dialog).close;
+        passed = hit((close.left + close.right) / 2, (close.top + close.bottom) / 2) == HTCLOSE &&
+                 hit(S(10), S(20)) == HTCAPTION && hit(client.right / 2, 0) == HTCAPTION &&
+                 SendMessageW(dialog, WM_NCHITTEST, 0, MAKELPARAM(window.right - 2, (window.top + window.bottom) / 2)) == HTBORDER &&
+                 GetMenuState(GetSystemMenu(dialog, FALSE), SC_SIZE, MF_BYCOMMAND) == (UINT)-1;
+        EndDialog(dialog, IDCANCEL);
+    });
+    dialogs::help();
+    KillTimer(nullptr, timer);
+    return passed;
+}
+
 // Exercise the real child buttons and live UI state without opening devices or
 // saving a preference. Run the preview with --check and any --state.
 bool check_preview() {
-    // The full hint must fit above the button row, including at fractional DPI.
-    HDC dc = GetDC(app.window);
-    HGDIOBJ old = SelectObject(dc, app.small);
-    bool fits = true;
-    for (const Card &c : {keyboard_card(), radio_card(), service_ui::card()}) {
-        RECT bounds = area(0, 0, kCardWidth-64, 0);
-        DrawTextW(dc, c.hint.c_str(), -1, &bounds, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
-        if (bounds.bottom > S(60)) fits = false;
-    }
-    SelectObject(dc, old);
-    ReleaseDC(app.window, dc);
-    if (!fits) return false;
+    if (!check_layout() || !check_caption() || !check_dialog()) return false;
+    // A larger window stretches the table and log to its edges.
+    RECT window;
+    GetWindowRect(app.window, &window);
+    const int w = window.right - window.left, h = window.bottom - window.top;
+    SetWindowPos(app.window, nullptr, 0, 0, w + S(300), h + S(140), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT client;
+    GetClientRect(app.window, &client);
+    const bool stretched = app.layout.chrome.close.right == client.right && app.layout.table.right == client.right - S(20) &&
+                           app.layout.activity.bottom == client.bottom - S(20) && check_layout() && check_caption();
+    SetWindowPos(app.window, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!stretched) return false;
 
     if (!!IsWindowEnabled(app.svc_manage)!=(!busy() && service_ui::installed())) return false;
     if (!!IsWindowEnabled(app.svc_primary)!=(!busy() && (service_ui::primary()!=lighting::Action::Probe ||
         (app.service.live && app.service.info.state!=lighting::State::Checking)))) return false;
+    if (app.banner.command && !!IsWindowEnabled(app.banner_button) != !!IsWindowEnabled(
+            app.banner.command == ID_INSTALL ? app.install :
+            app.banner.command == ID_RADIO_BT ? app.radio_bt : app.svc_primary)) return false;
+    // A double click reports BN_CLICKED twice around one BN_DBLCLK; only the clicks act.
+    const bool keep = app.keep_settings;
+    SendMessageW(app.window, WM_COMMAND, MAKEWPARAM(ID_KEEP, BN_DBLCLK), (LPARAM)app.keep);
+    if (app.keep_settings != keep) return false;
+
     bool dark_at_start = app.dark_mode_on;
     int position = app.permille, lines = GetWindowTextLengthW(app.log);
     Job job = app.job;
     Tone tone = app.status_tone;
     std::wstring status = app.status;
     for (bool dark_mode : {!dark_at_start, dark_at_start}) {
-        SendMessageW(dark_mode ? app.dark_mode : app.light_mode, BM_CLICK, 0, 0);
+        SendMessageW(app.theme_button, BM_CLICK, 0, 0);
         if (app.dark_mode_on != dark_mode || app.job != job || app.permille != position || app.status != status ||
-            app.status_tone != tone || GetWindowTextLengthW(app.log) != lines) return false;
-        if (job == JOB_RADIO && keyboard_card().hint.find(L"Unplug") != std::wstring::npos) return false;
+            app.status_tone != tone || GetWindowTextLengthW(app.log) != lines || !check_layout()) return false;
+        if (job == JOB_RADIO && app.rows[0].note.find(L"Unplug") != std::wstring::npos) return false;
         for (HWND button : {app.ble, app.rgb_on, app.rgb_off, app.solar_button})
             if (!!IsWindowEnabled(button) != (!busy() && !app.dfu.count && app.kb.count <= 1)) return false;
         if (!!IsWindowEnabled(app.stage_button) != ((staging() && app.action==BluetoothAction::Stage) || bluetooth_ready())) return false;

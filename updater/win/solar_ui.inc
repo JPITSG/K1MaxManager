@@ -3,14 +3,16 @@
 // The BLE worker returns status separately so coordinates never reach logs.
 namespace solar_ui {
 constexpr UINT finished=WM_APP+28;
-constexpr int width=598, height=550, field=510, message=515, sync_label=516;
+constexpr int width=600, height=452, footer=392, field=510, message=515, sync_label=516;
+constexpr int sync_right=546; // Left of the close button.
 struct Editor {
     HWND window=nullptr;
-    HBRUSH input=nullptr;
     solar_record saved{};
     bool known=false, invalid=false, waiting=false, filling=false, confirming=false;
     Tone tone=Tone::Quiet;
     Tone sync_tone=Tone::Quiet;
+    ui::Caption caption;
+    bool active=true;
 };
 
 constexpr int morning=540, evening=541, off_time=542, on_time=543;
@@ -29,10 +31,10 @@ void preview_times(const Editor &e) {
     solar_record value{};
     auto times=e.known && !e.invalid && inputs(e,value) ?
                service_ui::today(value,lighting::utc_now()) : service_ui::Daylight{};
-    service_ui::panel::set(e.window,morning,L"Sunrise    "+times.sunrise);
-    service_ui::panel::set(e.window,evening,L"Sunset    "+times.sunset);
-    service_ui::panel::set(e.window,off_time,L"RGB off    "+times.off);
-    service_ui::panel::set(e.window,on_time,L"RGB on    "+times.on);
+    service_ui::panel::set(e.window,morning,L"Sunrise  "+times.sunrise);
+    service_ui::panel::set(e.window,evening,L"Sunset  "+times.sunset);
+    service_ui::panel::set(e.window,off_time,L"RGB off  "+times.off);
+    service_ui::panel::set(e.window,on_time,L"RGB on  "+times.on);
 }
 
 void sync_status(Editor &e) {
@@ -45,15 +47,25 @@ void sync_status(Editor &e) {
     else if (s.info.solar==lighting::Solar::Legacy) text=L"Service update available";
     else if (e.waiting || !s.detailed) text=L"Checking service…";
     else if (e.known && !e.invalid && lighting::matches_record(s.info,s.cache,e.saved,false)) {
-        text=solar_empty(&e.saved) ? L"Service  ·  Not set" : L"Service  ·  Saved values synced";
+        text=solar_empty(&e.saved) ? L"Service: not set" : L"Synced with service";
         e.sync_tone=Tone::Success;
     } else if (e.known && !e.invalid && s.info.state==lighting::State::Confirmed) {
-        text=L"Service  ·  Values differ";
+        text=L"Service values differ";
         e.sync_tone=Tone::Warning;
-    } else text=L"Service  ·  "+service_ui::sync_status();
+    } else text=L"Service: "+service_ui::sync_status();
     wchar_t current[80]={};
     GetDlgItemTextW(e.window,sync_label,current,80);
-    if (text!=current) SetDlgItemTextW(e.window,sync_label,text.c_str());
+    if (text!=current) {
+        // Fit the label to its text so the status icon can sit beside it.
+        HDC dc=GetDC(e.window);
+        const int w=text_width(dc,app.fonts.button,text);
+        ReleaseDC(e.window,dc);
+        HWND label=GetDlgItem(e.window,sync_label);
+        SetWindowPos(label,nullptr,S(sync_right)-w,S(14),w,S(20),SWP_NOZORDER|SWP_NOACTIVATE);
+        SetWindowTextW(label,text.c_str());
+    }
+    const RECT header={S(280),0,S(sync_right),S(frame::dialog_header)};
+    InvalidateRect(e.window,&header,FALSE);
 }
 
 void status(Editor &e,Tone tone,const std::wstring &note) {
@@ -141,53 +153,43 @@ void submit(Editor &e,solar_action action) {
 
 void init(HWND hwnd,Editor &e) {
     app.solar_dialog=e.window=hwnd;
-    e.input=CreateSolidBrush(colors().inset);
-    theme_caption(hwnd);
     SetWindowTextW(hwnd,L"K1 Max Manager · Solar settings");
-    auto label=[&](int id,int x,int y,int w,int h,HFONT font,const wchar_t *title) {
-        HWND child=CreateWindowExW(0,L"STATIC",title,WS_CHILD|WS_VISIBLE|SS_LEFT|SS_NOPREFIX,
+    auto label=[&](int id,int x,int y,int w,int h,HFONT font,const wchar_t *title,DWORD align=SS_LEFT) {
+        HWND child=CreateWindowExW(0,L"STATIC",title,WS_CHILD|WS_VISIBLE|SS_NOPREFIX|align,
             S(x),S(y),S(w),S(h),hwnd,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);
         SendMessageW(child,WM_SETFONT,(WPARAM)font,TRUE);
     };
-    label(520,80,22,248,28,app.subtitle,L"Solar settings");
-    label(521,80,51,254,25,app.small,L"Stored on the keyboard   ·   Bluetooth");
-    label(sync_label,335,35,237,24,app.button,L"");
-    auto sync=GetDlgItem(hwnd,sync_label);
-    SetWindowLongPtrW(sync,GWL_STYLE,GetWindowLongPtrW(sync,GWL_STYLE)|SS_RIGHT);
+    label(520,24,10,260,28,app.fonts.large,L"Solar settings");
+    label(521,24,40,300,18,app.fonts.small,L"Stored on the keyboard  ·  Bluetooth");
+    label(sync_label,sync_right-1,14,1,20,app.fonts.button,L"",SS_RIGHT);
     const wchar_t *labels[]={L"Latitude",L"Longitude",L"Offset (seconds)"};
     const wchar_t *limits[]={L"−90.00 to 90.00",L"−180.00 to 180.00",L"−32768 to 32767"};
     for (int i=0;i<3;++i) {
-        int x=26+i*187;
-        label(525+i,x,100,172,23,app.button,labels[i]);
+        int x=24+i*191;
+        label(525+i,x,80,170,19,app.fonts.name,labels[i]);
         HWND entry=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,
-            S(x+10),S(134),S(150),S(24),hwnd,(HMENU)(INT_PTR)(field+i),GetModuleHandleW(nullptr),nullptr);
-        SendMessageW(entry,WM_SETFONT,(WPARAM)app.mid,TRUE);
+            S(x+11),S(112),S(148),S(20),hwnd,(HMENU)(INT_PTR)(field+i),GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(entry,WM_SETFONT,(WPARAM)app.fonts.field,TRUE);
         SendMessageW(entry,EM_SETLIMITTEXT,80,0);
-        label(530+i,x,171,174,22,app.small,limits[i]);
+        label(530+i,x,146,170,16,app.fonts.caption,limits[i]);
     }
-    label(539,26,207,546,21,app.small,L"Today   ·   Preview in this PC’s local time");
-    label(morning,69,247,209,22,app.small,L"");
-    label(evening,349,247,209,22,app.small,L"");
-    label(off_time,69,270,209,26,app.mid,L"");
-    label(on_time,349,270,209,26,app.mid,L"");
-    label(537,26,328,546,47,app.body,L"Positive offsets turn RGB on later after sunset and off earlier before sunrise. Negative offsets do the reverse.");
-    label(538,26,381,546,42,app.small,L"Use approximate coordinates. Other paired hosts can read them. The service applies the schedule after saving. Clear to stop automatic switching.");
-    label(message,55,432,516,46,app.body,L"");
+    label(539,24,174,552,18,app.fonts.small,L"Today, in this PC’s local time");
+    label(morning,68,206,218,18,app.fonts.small,L"");
+    label(evening,350,206,218,18,app.fonts.small,L"");
+    label(off_time,68,226,218,22,app.fonts.value,L"");
+    label(on_time,350,226,218,22,app.fonts.value,L"");
+    label(537,24,270,552,34,app.fonts.small,L"Positive offsets turn RGB on later after sunset and off earlier before sunrise. Negative offsets do the reverse.");
+    label(538,24,308,552,34,app.fonts.small,L"Use approximate coordinates. Other paired hosts can read them. The service applies the schedule after saving. Clear to stop automatic switching.");
+    label(message,48,352,528,32,app.fonts.small,L"");
     auto button=[&](int id,const wchar_t *text,int x,int w) {
         HWND b=make_button(hwnd,id,text);
-        MoveWindow(b,S(x),S(489),S(w),S(40),TRUE);
-        SendMessageW(b,WM_SETFONT,(WPARAM)app.button,TRUE);
+        MoveWindow(b,S(x),S(footer+14),S(w),S(32),TRUE);
     };
-    button(ID_SOLAR_READ,L"Read",26,96);
-    button(ID_SOLAR_CLEAR,L"Clear",130,96);
-    button(IDCANCEL,L"Close",272,92);
-    button(ID_SOLAR_SAVE,L"Save to keyboard",372,200);
-    RECT owner{},outer{},client{};
-    GetWindowRect(app.window,&owner);
-    GetWindowRect(hwnd,&outer);
-    GetClientRect(hwnd,&client);
-    int w=S(width)+outer.right-outer.left-client.right,h=S(height)+outer.bottom-outer.top-client.bottom;
-    SetWindowPos(hwnd,nullptr,(owner.left+owner.right-w)/2,(owner.top+owner.bottom-h)/2,w,h,SWP_NOZORDER);
+    button(ID_SOLAR_READ,L"Read",20,92);
+    button(ID_SOLAR_CLEAR,L"Clear",120,92);
+    button(IDCANCEL,L"Close",width-20-168-8-92,92);
+    button(ID_SOLAR_SAVE,L"Save to keyboard",width-20-168,168);
+    frame::place_dialog(hwnd,S(width),S(height),app.window);
     SendMessageW(hwnd,DM_SETDEFID,IDCANCEL,0);
     controls(e);
     if (app.preview && app.service.detailed) {
@@ -195,6 +197,36 @@ void init(HWND hwnd,Editor &e) {
         e.invalid=app.service.info.solar==lighting::Solar::Invalid;
     }
     PostMessageW(hwnd,WM_COMMAND,ID_SOLAR_READ,0);
+}
+
+void paint(HWND hwnd,const Editor &e) {
+    const auto &p=colors();
+    PAINTSTRUCT ps;
+    HDC dc=BeginPaint(hwnd,&ps);
+    FillRect(dc,&ps.rcPaint,app.bg_brush);
+    wchar_t sync[80]={};
+    GetDlgItemTextW(hwnd,sync_label,sync,80);
+    const int sync_x=S(sync_right)-text_width(dc,app.fonts.button,sync)-S(21);
+    {
+        Canvas canvas(dc);
+        auto &g=canvas.g;
+        frame::paint_dialog(g,hwnd,e.caption,e.active,S(footer));
+        for (int i=0;i<3;++i) {
+            int x=24+i*191;
+            box(g,area(x,104,x+170,140),(float)S(6),p.bg,p.line2,(float)hairline());
+        }
+        box(g,area(24,196,294,258),(float)S(8),p.bg,p.line,(float)hairline());
+        box(g,area(306,196,576,258),(float)S(8),p.bg,p.line,(float)hairline());
+        icon(g,Icon::Sun,(float)S(38),(float)S(217),(float)S(18),p.text);
+        icon(g,Icon::Moon,(float)S(320),(float)S(217),(float)S(18),p.text);
+        if (sync[0])
+            icon(g,e.sync_tone==Tone::Success ? Icon::CircleCheck : e.sync_tone==Tone::Warning ? Icon::TriangleAlert : Icon::Info,
+                 (float)sync_x,(float)S(16),(float)S(15),p.ink(e.sync_tone));
+        const Icon mark=e.tone==Tone::Success ? Icon::CircleCheck : e.tone==Tone::Warning || e.tone==Tone::Error ?
+                        Icon::TriangleAlert : Icon::Info;
+        icon(g,mark,(float)S(24),(float)S(353),(float)S(15),p.ink(e.tone));
+    }
+    EndPaint(hwnd,&ps);
 }
 
 INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
@@ -206,6 +238,8 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         return TRUE;
     }
     if (!e) return FALSE;
+    INT_PTR result=0;
+    if (frame::dialog_message(hwnd,e->caption,e->active,msg,wp,lp,result)) return result;
     switch (msg) {
         case service_ui::updated:
             sync_status(*e);
@@ -245,40 +279,20 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_CTLCOLOREDIT:
         case WM_CTLCOLORSTATIC: {
             int id=GetDlgCtrlID((HWND)lp);
-            bool edit=id>=field && id<field+3;
-            bool inset=edit || (id>=morning && id<=on_time);
-            SetBkColor((HDC)wp,inset ? p.inset : p.card);
-            SetTextColor((HDC)wp,id==message ? p.ink(e->tone) : id==sync_label ? p.ink(e->sync_tone) :
-                         id==off_time || id==on_time ? p.text : (id==521 || id>=530) ? p.muted : p.text);
-            return (INT_PTR)(inset ? e->input : app.card_brush);
+            COLORREF ink=p.text;
+            if (id==message) ink=e->tone==Tone::Quiet ? p.secondary : p.ink(e->tone);
+            else if (id==sync_label) ink=e->sync_tone==Tone::Quiet ? p.muted : p.ink(e->sync_tone);
+            else if (id==521 || (id>=530 && id<=532) || id==539) ink=p.muted;
+            else if (id==537 || id==538 || id==morning || id==evening) ink=p.secondary;
+            SetBkColor((HDC)wp,p.bg);
+            SetTextColor((HDC)wp,ink);
+            return (INT_PTR)app.bg_brush;
         }
         case WM_ERASEBKGND: return TRUE;
-        case WM_PAINT: {
-            PAINTSTRUCT ps;
-            HDC dc=BeginPaint(hwnd,&ps);
-            FillRect(dc,&ps.rcPaint,app.card_brush);
-            {
-                G::Graphics g(dc);
-                g.SetSmoothingMode(G::SmoothingModeAntiAlias);
-                round_rect(g,area(26,22,68,64),S(11),mix(p.card,p.accent,.12f));
-                icon(g,Icon::Sun,S(35),S(31),S(24),p.accent);
-                G::Pen rule(gdip(p.border));
-                g.DrawLine(&rule,S(26),S(84),S(width-26),S(84));
-                for (int i=0;i<3;++i) {
-                    int x=26+i*187;
-                    round_rect(g,area(x,124,x+172,165),S(8),p.inset,p.border);
-                }
-                round_rect(g,area(26,236,292,307),S(10),p.inset);
-                round_rect(g,area(306,236,572,307),S(10),p.inset);
-                icon(g,Icon::Sun,S(38),S(249),S(21),p.accent);
-                icon(g,Icon::Moon,S(318),S(249),S(21),p.violet);
-                icon(g,e->tone==Tone::Success ? Icon::Check : Icon::Info,S(26),S(432),S(18),p.ink(e->tone));
-            }
-            EndPaint(hwnd,&ps);
+        case WM_PAINT:
+            paint(hwnd,*e);
             return TRUE;
-        }
         case WM_DESTROY:
-            DeleteObject(e->input);
             app.solar_dialog=nullptr;
             if (!app.preview) app.service.forget_details();
             return TRUE;
@@ -289,10 +303,8 @@ INT_PTR CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 void show() {
     if (app.stage_dialog || !bluetooth_ready()) return;
     Editor editor;
-    struct alignas(DWORD) { DLGTEMPLATE header; WORD menu, window_class, title; } layout={};
-    layout.header.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|WS_CLIPCHILDREN;
     app.stage_dialog=true;
-    DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&layout.header,app.window,proc,(LPARAM)&editor);
+    dialogs::run(proc,(LPARAM)&editor);
     SecureZeroMemory(&editor.saved,sizeof(editor.saved));
     app.stage_dialog=false;
     refresh();

@@ -2,7 +2,7 @@
 
 The produced image is for **K1 Max ANSI RGB only** (USB VID `3434`, PID `0A10`). It is not for K1/K1 Pro, K1 Max ISO/JIS, or a white-backlight model. The build scripts do not flash any device.
 
-On Windows, `dist/K1MaxManager.exe` shows the installed and bundled versions before flashing and keeps keyboard settings by default. See [K1 Max Manager](windows-updater.md). An existing Phase 5 enrollment can install [both Phase 6 images over Bluetooth](wireless-radio.md). For initial enrollment choose **Set up via USB** in DFU mode. **Flash keyboard** is the wired recovery route and replaces any wireless enrollment.
+On Windows, `dist/K1MaxManager.exe` shows the installed and bundled versions before flashing and keeps keyboard settings by default. See [K1 Max Manager](windows-updater.md). An existing Phase 5 enrollment can install [both Phase 6 images over Bluetooth](wireless-radio.md). For initial enrollment choose **Set up via USB** in DFU mode. **Flash by USB** in the Keyboard row is the wired recovery route and replaces any wireless enrollment.
 
 Alternatively, use `dist/k1max_ansi_rgb.bin` with QMK Toolbox following [Keychron's K1 Max flashing procedure](https://www.keychron.uk/pages/how-to-factory-reset-and-flash-firmware-for-your-k1-max-keyboard). Its recovery procedure uses the physical reset button beneath the spacebar while connecting USB. The combined STM32 image starts at `0x08000000` for Linux DFU and includes the loader and primary application. Always use the combined image at that address. The files under `build/boot/` are for development only.
 

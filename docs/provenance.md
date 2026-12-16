@@ -8,6 +8,13 @@ The reference checkout was `Keychron/qmk_firmware`, upstream commit `c8b2b237b4e
 
 The GPIO/clock/LED tables, stock key assignments, and `runtime/` implementation derive from that reference. All required derived source is included here; building never needs those private/local commits. The public upstream and exact submodule revisions are recorded in `dependencies.lock.json`, including Keychron ChibiOS/ChibiOS-Contrib and QMK printf/LUFA. Each fetched dependency retains its own license files.
 
+K1 Max Manager also carries third-party icons and fonts, which keep their own licences:
+
+- Icons come from [Lucide](https://lucide.dev) 1.93.0 under the ISC License. Some began in Feather, under the MIT License. `updater/assets/icons/` holds the SVG files with both notices, and `scripts/make_icons.py` turns them into the drawing data compiled into the app.
+- The interface font is [Inter](https://github.com/rsms/inter) 4.1 and the monospace font is [Cascadia Mono](https://github.com/microsoft/cascadia-code) 2407.24, both under the SIL Open Font License 1.1. `scripts/make_fonts.py` reduces them to the characters Manager shows and renames them `K1 Sans` and `K1 Mono`. The results and their licences are in `updater/assets/fonts/`.
+
+The Manager build embeds these licence texts in `K1MaxManager.exe`, next to the icons and fonts they cover.
+
 No proprietary radio binary, credentials, local toolchain, build cache, or machine configuration is included in source releases. `dist/manifest.json` identifies the source digest, compiler, dependency revisions, resolved Python packages, artifact hashes, and lack of physical validation. Published binaries should be accompanied by this source package and its dependency lock.
 
 The optional LKBT51 output is derived from a hash-pinned, publicly downloadable Keychron vendor binary. The source package contains the original patch implementation and instruction tests; it does not contain the vendor firmware, and neither license covers it. [Radio provenance and exact changes](radio-timeout.md) include the vendor URL, input/output hashes and reproduction commands.

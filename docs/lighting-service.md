@@ -1,13 +1,13 @@
 # K1 Max Lighting Service · Phase 5
 
-The **Lighting** card in `K1MaxManager.exe` installs and manages `K1MaxLighting.exe`. The two executables share a folder under `C:\Program Files\K1MaxManager`. The standalone service starts automatically with Windows and runs under LocalService. Manager can stay closed. Opening Manager, installing a Manager update or deploying the executable leaves the service installation unchanged.
+The **Lighting service** row in `K1MaxManager.exe` installs and manages `K1MaxLighting.exe`. The two executables share a folder under `C:\Program Files\K1MaxManager`. The standalone service starts automatically with Windows and runs under LocalService. Manager can stay closed. Opening Manager, installing a Manager update or deploying the executable leaves the service installation unchanged.
 
 Version **0.0.4** reads [solar settings](solar-settings.md) over Bluetooth, calculates sunrise and sunset offline and controls RGB. The keyboard is the only persistent settings store. Valid saved settings activate the schedule when the service starts. Updating Manager alone leaves the installed service unchanged.
 
 ## Upgrade and check reliability
 
-1. Reopen **K1 Max Manager** on the enrolled PC. With the existing radio 0.3.2 and the same Bluetooth slot selected, choose **Keyboard via BT**. Wait for keyboard **0.1.1** and successful running-image verification. The keyboard may restart several times. Leave the radio alone.
-2. If the installed service is older than **0.0.4**, choose **Lighting → Update service** and approve the Windows prompt. Open **Manage**. Look for **Synced**, the expected schedule and **Watching reconnects**. Keep the saved coordinates private.
+1. Reopen **K1 Max Manager** on the enrolled PC. With the existing radio 0.3.2 and the same Bluetooth slot selected, choose **Update** in the Keyboard row. Wait for keyboard **0.1.1** and successful running-image verification. The keyboard may restart several times. Leave the radio alone.
+2. If the installed service is older than **0.0.4**, choose **Update** in the Lighting service row and approve the Windows prompt. Open **Manage**. Look for **Synced**, the expected schedule and **Watching reconnects**. Keep the saved coordinates private.
 3. Pick the opposite RGB state with a Manager button. Expect **Manual** after the service checks. For a physical lighting key, choose **Check now** to see its effect without waiting for the next event. That check should preserve your choice. The service has no continuous key listener.
 4. Switch to another Bluetooth slot and back without turning the keyboard off. The choice should survive. When Windows reports the reconnect, the session count advances. A full power cycle intentionally forgets the override. After the keyboard reconnects, the base lighting should match the schedule again.
 5. With RGB enabled, let the wireless idle timeout expire. Choose **Check now** with the mouse. The keyboard should stay dark until a keypress. Status and indicator lights can still appear independently.
@@ -50,7 +50,7 @@ The service wakes for the next switch, a settings update, a manual check, resume
 
 ## Check synchronization
 
-1. On a PC with keyboard **0.1.1** and radio **0.3.2**, select the paired BT slot. Reopen Manager. If an update is available, choose **Update service** on the Lighting card and approve the Windows prompt. On a new installation choose **Install service**. Neither firmware image needs another flash.
+1. On a PC with keyboard **0.1.1** and radio **0.3.2**, select the paired BT slot. Reopen Manager. If an update is available, choose **Update** in the Lighting service row and approve the Windows prompt. On a new installation choose **Install**. Neither firmware image needs another flash.
 2. Wait for **Running**, **Verified** and **Synced**. Open **Manage** and check the latitude, longitude and signed offset locally. **Last pull from keyboard** should show a recent time. **Last edit in Manager** starts empty, including when you saved settings before updating the service.
 3. Open **Solar settings**. Change the offset by one second, save and wait for **Saved values synced**. Check **Manage** for the new value and both times. Restore the original offset the same way. You do not need to share coordinates or clear your settings.
 4. To check operation without Manager, select **Manage → Check in 15 s**, then close Manager. Wait about 30 seconds. Reopen it and look in **Manage** before opening the editor. The pull count and time should have advanced with the same service start time.
@@ -67,11 +67,11 @@ The service wakes for the next switch, a settings update, a manual check, resume
 | Invalid record | The keyboard reported a damaged record. The service drops the previous values. Use the editor to clear and save a new record. |
 | Update service / Update keyboard | The installed version lacks settings synchronization or storage. |
 
-**Verified** describes the last successful Bluetooth check. **Checks** counts attempts. **Pulls** counts completed record reads, including empty and invalid responses. The service starts with an empty cache and retries failed exchanges after 15, 60 and then 300 seconds. A busy keyboard gets a 15-second retry. After success it waits for a scheduled switch or another event. Opening Manage or leaving it open reads local status without waking the keyboard. For changes made on another host, select this PC’s BT slot and choose **Check Bluetooth**.
+**Verified** describes the last successful Bluetooth check. **Checks** counts attempts. **Pulls** counts completed record reads, including empty and invalid responses. The service starts with an empty cache and retries failed exchanges after 15, 60 and then 300 seconds. A busy keyboard gets a 15-second retry. After success it waits for a scheduled switch or another event. Opening Manage or leaving it open reads local status without waking the keyboard. For changes made on another host, select this PC’s BT slot and choose **Check** in the Lighting service row.
 
 ## Management and recovery
 
-The primary button offers **Install service**, **Update service**, **Start service** or **Check Bluetooth**. **Manage** shows the last attempt and success, next scheduled check, start time, check count and the latest verified chip versions. It also provides restart, stop, reinstall and uninstall. If a check fails, use **Copy log** and include the error code from **Manage**. Keep the location and device identifiers private.
+The row's main button offers **Install**, **Update**, **Start** or **Check**. **Manage** shows the last attempt and success, next scheduled check, start time, check count and the latest verified chip versions. It also provides restart, stop, reinstall and uninstall. If a check fails, use **Copy log** and include the error code from **Manage**. Keep the location and device identifiers private.
 
 Administrator approval is needed for system changes. Manager verifies its embedded service's SHA-256, stages and reads back the new executable, registers it for automatic startup and checks for the running state. An update stops the old process and retains a backup until the new service starts. A failed start attempts to restore the previous executable and its running state. A conflicting service with a different account or command path is left alone. Uninstall removes only the managed service registration and executable.
 

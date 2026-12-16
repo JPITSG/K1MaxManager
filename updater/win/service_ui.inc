@@ -94,7 +94,7 @@ void complete(Work *w) {
     }
     if (changed || s.info.state!=old.state || s.info.confirmed!=old.confirmed ||
         s.info.error!=old.error || s.info.solar!=old.solar) {
-        std::wstring line=L"Lighting service · "+card().pill;
+        std::wstring line=L"Lighting service · "+row().state;
         if (s.live) {
             line+=L" · "+detail();
             if (s.info.state==State::Confirmed) line+=L" · "+verified();
@@ -121,8 +121,8 @@ void perform(Action action) {
                   L"Start a new service session and apply the saved solar schedule if available. Session statistics will reset.";
         app.stage_dialog=true;
         bool accepted=dialogs::show({L"K1 Max Lighting Service",{
-            {Icon::Bulb,colors().accent,heading,body},
-            {Icon::Info,colors().muted,L"Administrator approval",L"Windows will ask for permission. Both firmware images and your saved settings stay unchanged."}
+            {Icon::Lightbulb,Tone::Normal,heading,body},
+            {Icon::Info,Tone::Normal,L"Administrator approval",L"Windows will ask for permission. Both firmware images and your saved settings stay unchanged."}
         },lighting::label(action)});
         app.stage_dialog=false;
         if (!accepted) return;

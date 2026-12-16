@@ -69,50 +69,56 @@ Action primary() {
     return app.service.status==Status::Stopped ? Action::Start : Action::Probe;
 }
 
-Card card() {
-    Card c;
+Row row() {
+    Row r;
     const auto &s=app.service;
-    c.title=L"Lighting";
-    c.subtitle=L"Windows service";
-    c.bundled=widen(K1_SERVICE_VERSION);
-    c.installed=s.version.empty() ? L"—" : s.version;
-    c.keys[0]=L"Startup";
-    c.keys[1]=L"Bluetooth";
-    c.keys[2]=L"Solar sync";
-    c.values[0]=installed() ? (s.auto_start ? L"Automatic" : L"Manual / disabled") : L"—";
-    c.values[1]=link();
-    c.values[2]=sync_status();
-    if (app.job==JOB_SERVICE) {
-        c.pill=L"Working";
-        c.tone=Tone::Info;
-        c.hint=L"Waiting for Windows to finish the service operation.";
-    } else if (s.status==Status::Absent) {
-        c.pill=L"Not installed";
-        c.hint=L"Use the keyboard’s solar settings to switch RGB automatically, even with Manager closed.";
-    } else if (s.status==Status::Running) {
-        c.pill=L"Running";
-        c.tone=Tone::Success;
-        c.hint=!s.live ? L"Windows reports the service is running. Waiting for the local status channel." :
-               s.info.state==State::Confirmed && s.info.solar==Solar::Ready ? verified()+L"\nSee Manage for the RGB schedule." :
-               s.info.state==State::Confirmed ? verified()+L"\nLast check at "+timestamp(s.info.confirmed)+L"." :
-               s.info.state==State::Checking ? L"The service is checking the keyboard over Bluetooth." :
-               s.info.next ? L"Next check at "+timestamp(s.info.next)+L". Select this PC’s BT slot and keep the keyboard nearby." :
-               L"Open Manage to see connection details.";
-    } else if (s.status==Status::Stopped) {
-        c.pill=L"Stopped";
-        c.tone=Tone::Warning;
-        c.hint=L"Start the service to apply the solar schedule saved on your keyboard.";
-    } else if (s.status==Status::Unavailable || s.status==Status::Conflict) {
-        c.pill=L"Unavailable";
-        c.tone=Tone::Error;
-        c.hint=s.status==Status::Conflict ? L"Another service uses this name or the installation path has changed." :
-                                            L"Windows service status unavailable. See Activity for the error code.";
+    r.symbol=Icon::Lightbulb;
+    r.name=L"Lighting service";
+    r.subtitle=!installed() ? L"Windows service" : s.auto_start ? L"Windows · starts automatically" : L"Windows · manual start";
+    r.installed=s.version.empty() ? L"—" : s.version;
+    r.bundled=widen(K1_SERVICE_VERSION);
+    if (installed()) {
+        const auto check=link(), sync=sync_status();
+        r.detail[0]=check==L"Verified" ? L"Bluetooth verified" : L"Bluetooth: "+check;
+        r.detail[1]=sync==L"Synced" ? L"Solar schedule synced" : L"Solar sync: "+sync;
     } else {
-        c.pill=L"Checking";
-        c.hint=L"Reading service information from Windows…";
+        r.detail[0]=L"Switches RGB at sunrise and sunset";
+        r.detail[1]=L"Works with Manager closed";
     }
-    if (installed() && primary()==Action::Update)
-        c.hint=L"Update the service for automatic reconnect checks and manual RGB overrides.";
-    return c;
+    auto state=[&](const wchar_t *name,Tone tone) {
+        r.state=name;
+        r.tone=tone;
+    };
+    auto note=[&](const std::wstring &copy,Tone tone) {
+        r.note=copy;
+        r.note_tone=tone;
+    };
+    if (app.job==JOB_SERVICE) {
+        state(L"Working",Tone::Info);
+        note(L"Waiting for Windows to finish the service operation.",Tone::Info);
+    } else if (s.status==Status::Absent) {
+        state(L"Not installed",Tone::Quiet);
+    } else if (s.status==Status::Running) {
+        state(L"Running",Tone::Success);
+        if (!s.live) note(L"Windows reports the service is running. Waiting for the local status channel.",Tone::Info);
+        else if (s.info.state!=State::Confirmed && s.info.state!=State::Checking)
+            note(s.info.next ? L"Next check at "+timestamp(s.info.next)+L". Select this PC’s BT slot and keep the keyboard nearby."
+                             : std::wstring(L"Open Manage to see connection details."),Tone::Warning);
+    } else if (s.status==Status::Stopped) {
+        state(L"Stopped",Tone::Warning);
+        note(L"Start the service to apply the solar schedule saved on your keyboard.",Tone::Warning);
+    } else if (s.status==Status::Unavailable || s.status==Status::Conflict) {
+        state(L"Unavailable",Tone::Error);
+        note(s.status==Status::Conflict ? L"Another service uses this name or the installation path has changed."
+                                        : L"Windows service status unavailable. See Activity for the error code.",Tone::Error);
+    } else {
+        state(L"Checking",Tone::Quiet);
+    }
+    if (installed() && primary()==Action::Update) {
+        r.outdated=true;
+        state(L"Update available",Tone::Warning);
+        note(L"Update the service for automatic reconnect checks and manual RGB overrides.",Tone::Warning);
+    }
+    return r;
 }
 } // namespace service_ui

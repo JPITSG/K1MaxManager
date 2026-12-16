@@ -2,7 +2,7 @@
 
 Custom firmware and a Windows companion app for the **Keychron K1 Max** keyboard, ANSI layout with RGB backlight (87 keys).
 
-![K1 Max Manager: keyboard, radio and lighting cards with installed and bundled versions](docs/images/manager.png)
+![K1 Max Manager: keyboard, radio and lighting service with installed and bundled versions](docs/images/manager.png)
 
 The project has three parts:
 
@@ -40,12 +40,12 @@ The project has three parts:
 > This firmware is unofficial. An interrupted or faulty install can leave the keyboard needing recovery through its USB bootloader. Read [flashing and recovery](docs/flashing.md) first. Keep Keychron's factory image and your VIA layout backup at hand.
 
 1. [Build](#building) `K1MaxManager.exe` and run it on the PC the keyboard is paired with.
-2. **Keyboard.** Unplug USB and remove the Space keycap. Hold the button underneath while plugging USB back in, and release it after about two seconds. When the card shows **DFU ready**, choose **Set up via USB**. This installs the firmware and enrolls this PC and Windows account for signed Bluetooth updates. Windows needs the WinUSB driver for the bootloader once; the card shows **Driver needed** if it is missing.
-3. **Radio.** Set the mode switch to **BT**, keep USB connected and choose **Flash radio**. The transfer takes about two minutes.
-4. Later updates can run over Bluetooth with **Keyboard via BT** and then **Radio via BT**.
-5. Optional: open **Solar settings** and save your approximate coordinates. Then choose **Install service** in the Lighting card for [automatic RGB](docs/lighting-service.md#automatic-rgb).
+2. **Keyboard.** Unplug USB and remove the Space keycap. Hold the button underneath while plugging USB back in, and release it after about two seconds. When the Keyboard row shows **DFU ready**, choose **Set up via USB**. This installs the firmware and enrolls this PC and Windows account for signed Bluetooth updates. Windows needs the WinUSB driver for the bootloader once; the row shows **Driver needed** if it is missing.
+3. **Radio.** Set the mode switch to **BT**, keep USB connected and choose **Flash by USB** in the Radio row. The transfer takes about two minutes.
+4. Later updates can run over Bluetooth: choose **Update** in the Keyboard row, then in the Radio row.
+5. Optional: open **Solar settings** and save your approximate coordinates. Then choose **Install** in the Lighting service row for [automatic RGB](docs/lighting-service.md#automatic-rgb).
 
-The [K1 Max Manager guide](docs/windows-updater.md) explains every card, status and button. You can also flash `k1max_ansi_rgb.bin` with QMK Toolbox, as [flashing and recovery](docs/flashing.md) describes.
+The [K1 Max Manager guide](docs/windows-updater.md) explains every row, status and button. You can also flash `k1max_ansi_rgb.bin` with QMK Toolbox, as [flashing and recovery](docs/flashing.md) describes.
 
 ## Keyboard controls
 
@@ -89,7 +89,7 @@ The scripts work from any directory and pin every dependency. They leave global 
 
 ## Documentation
 
-- [K1 Max Manager](docs/windows-updater.md): cards, firmware installs and Bluetooth tools
+- [K1 Max Manager](docs/windows-updater.md): the component table, firmware installs and Bluetooth tools
 - [Flashing and recovery](docs/flashing.md): DFU, QMK Toolbox, VIA and factory images
 - [Lighting Service](docs/lighting-service.md) and [solar settings](docs/solar-settings.md): automatic RGB
 - [Wireless keyboard](docs/wireless-keyboard.md) and [wireless radio](docs/wireless-radio.md) updates

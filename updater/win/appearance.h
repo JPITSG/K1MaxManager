@@ -2,7 +2,9 @@
 #pragma once
 #include <windows.h>
 #include <gdiplus.h>
+#include <cmath>
 #include <initializer_list>
+#include "icons.h" // Generated from updater/assets/icons.
 
 namespace G = Gdiplus;
 
@@ -10,16 +12,18 @@ namespace ui {
 
 // Store a role, never a resolved color, in long-lived status messages.
 enum class Tone { Normal, Quiet, Info, Success, Warning, Error };
+
+// Graphite: neutral surfaces and a near-black (or near-white) primary action.
 struct Palette {
-    COLORREF bg, banner, card, border, inset, track;
+    COLORREF bg, sub, line, line2, frame;
     COLORREF text, secondary, muted;
-    COLORREF accent, violet, action, hot, down;
-    COLORREF success, warning, error;
+    COLORREF primary, on_primary, primary_hot, hover, pressed;
+    COLORREF success, warning, warn_bg, warn_line, error, info;
 
     COLORREF ink(Tone tone) const {
         switch (tone) {
             case Tone::Quiet: return muted;
-            case Tone::Info: return accent;
+            case Tone::Info: return info;
             case Tone::Success: return success;
             case Tone::Warning: return warning;
             case Tone::Error: return error;
@@ -29,16 +33,16 @@ struct Palette {
 };
 
 constexpr Palette light = {
-    RGB(244, 246, 251), RGB(229, 234, 255), RGB(255, 255, 255), RGB(221, 226, 237), RGB(244, 246, 252), RGB(231, 235, 244),
-    RGB(24, 32, 54), RGB(65, 77, 103), RGB(95, 107, 133),
-    RGB(61, 83, 212), RGB(124, 69, 207), RGB(68, 84, 224), RGB(52, 65, 206), RGB(44, 54, 179),
-    RGB(0, 120, 87), RGB(158, 85, 6), RGB(185, 43, 62),
+    RGB(255, 255, 255), RGB(250, 250, 250), RGB(229, 229, 232), RGB(214, 214, 219), RGB(198, 198, 204),
+    RGB(12, 12, 15), RGB(82, 82, 91), RGB(138, 138, 147),
+    RGB(24, 24, 27), RGB(255, 255, 255), RGB(54, 54, 60), RGB(244, 244, 245), RGB(233, 233, 236),
+    RGB(22, 163, 74), RGB(180, 83, 9), RGB(255, 250, 235), RGB(250, 226, 154), RGB(220, 38, 38), RGB(79, 70, 229),
 };
 constexpr Palette dark = {
-    RGB(16, 20, 31), RGB(33, 40, 73), RGB(28, 34, 49), RGB(49, 58, 79), RGB(37, 45, 65), RGB(46, 55, 75),
-    RGB(243, 246, 255), RGB(198, 208, 229), RGB(157, 170, 197),
-    RGB(146, 166, 255), RGB(194, 154, 255), RGB(79, 93, 231), RGB(90, 101, 240), RGB(62, 76, 202),
-    RGB(88, 225, 180), RGB(255, 192, 106), RGB(255, 136, 151),
+    RGB(12, 12, 14), RGB(18, 18, 21), RGB(36, 36, 41), RGB(52, 52, 59), RGB(58, 58, 66),
+    RGB(247, 247, 248), RGB(179, 179, 188), RGB(120, 120, 129),
+    RGB(244, 244, 245), RGB(12, 12, 15), RGB(212, 212, 216), RGB(28, 28, 32), RGB(38, 38, 43),
+    RGB(74, 222, 128), RGB(251, 191, 36), RGB(34, 26, 8), RGB(77, 60, 15), RGB(248, 113, 113), RGB(129, 140, 248),
 };
 
 inline COLORREF mix(COLORREF a, COLORREF b, float t) {
@@ -48,130 +52,122 @@ inline COLORREF mix(COLORREF a, COLORREF b, float t) {
 
 inline G::Color gdip(COLORREF c, BYTE alpha = 255) { return G::Color(alpha, GetRValue(c), GetGValue(c), GetBValue(c)); }
 
-inline void round_rect(G::Graphics &g, RECT r, int radius, COLORREF fill, COLORREF border = CLR_INVALID, float thickness = 1.f) {
-    G::GraphicsPath path;
-    float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
-    float d = (float)(2 * radius);
+// Pixel (x, y) covers [x, x+1), so filled edges on whole coordinates are sharp.
+struct Canvas {
+    G::Graphics g;
+    explicit Canvas(HDC dc) : g(dc) {
+        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(G::PixelOffsetModeHalf);
+    }
+};
+
+inline void rounded_path(G::GraphicsPath &path, float x, float y, float w, float h, float radius) {
+    float d = 2 * radius;
     if (d > h) d = h;
     if (d > w) d = w;
+    if (d <= 0) {
+        path.AddRectangle(G::RectF(x, y, w, h));
+        return;
+    }
     path.AddArc(x, y, d, d, 180, 90);
     path.AddArc(x + w - d, y, d, d, 270, 90);
     path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
     path.AddArc(x, y + h - d, d, d, 90, 90);
     path.CloseFigure();
-    if (fill != CLR_INVALID) {
+}
+
+// A box with an inner border of whole pixels.
+inline void box(G::Graphics &g, RECT r, float radius, COLORREF fill, COLORREF border = CLR_INVALID, float width = 1.f) {
+    float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
+    if (border != CLR_INVALID && fill != CLR_INVALID) {
+        G::GraphicsPath outer, inner;
+        rounded_path(outer, x, y, w, h, radius);
+        rounded_path(inner, x + width, y + width, w - 2 * width, h - 2 * width, radius - width);
+        G::SolidBrush edge(gdip(border)), face(gdip(fill));
+        g.FillPath(&edge, &outer);
+        g.FillPath(&face, &inner);
+    } else if (fill != CLR_INVALID) {
+        G::GraphicsPath path;
+        rounded_path(path, x, y, w, h, radius);
         G::SolidBrush brush(gdip(fill));
         g.FillPath(&brush, &path);
-    }
-    if (border != CLR_INVALID) {
-        G::Pen pen(gdip(border), thickness);
+    } else if (border != CLR_INVALID) {
+        G::GraphicsPath path;
+        rounded_path(path, x + width / 2, y + width / 2, w - width, h - width, radius - width / 2);
+        G::Pen pen(gdip(border), width);
         g.DrawPath(&pen, &path);
     }
 }
 
-// One set of line icons for both palettes, independent of installed symbol fonts.
-// All coordinates are on a 24 x 24 grid.
-enum class Icon { Bluetooth, Keyboard, Radio, Sun, Moon, Help, Rescan, Upload, Arrow, Clock, Info, Check, Activity, Folder, Copy, Bulb, Controls, Remove };
-
-inline void icon(G::Graphics &g, Icon symbol, int x, int y, int size, COLORREF color) {
-    G::GraphicsState state = g.Save();
-    g.TranslateTransform((float)x, (float)y);
-    g.ScaleTransform(size / 24.f, size / 24.f);
-    G::Pen pen(gdip(color), 1.9f);
-    pen.SetLineCap(G::LineCapRound, G::LineCapRound, G::DashCapRound);
-    pen.SetLineJoin(G::LineJoinRound);
+// A strip rounded only along its top (or bottom) edge.
+inline void band(G::Graphics &g, RECT r, float radius, bool top, COLORREF color) {
+    const float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
+    const float d = 2 * radius;
+    G::GraphicsPath path;
+    if (top) {
+        path.AddArc(x, y, d, d, 180, 90);
+        path.AddArc(x + w - d, y, d, d, 270, 90);
+        path.AddLine(x + w, y + h, x, y + h);
+    } else {
+        path.AddLine(x, y, x + w, y);
+        path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+        path.AddArc(x, y + h - d, d, d, 90, 90);
+    }
+    path.CloseFigure();
     G::SolidBrush brush(gdip(color));
-    auto line = [&](int a, int b, int c, int d) { g.DrawLine(&pen, a, b, c, d); };
-    auto dot = [&](float cx, float cy, float r) { g.FillEllipse(&brush, cx-r, cy-r, 2*r, 2*r); };
-    switch (symbol) {
-        case Icon::Bulb:
-            g.DrawArc(&pen, 5, 2, 14, 14, 125.f, 290.f);
-            line(8,15,9,17); line(16,15,15,17); line(9,18,15,18); line(10,21,14,21);
-            line(12,17,12,11); line(10,9,12,11); line(14,9,12,11);
-            break;
-        case Icon::Remove:
-            line(3,6,21,6); line(9,3,15,3); line(6,7,7,21); line(7,21,17,21);
-            line(17,21,18,7); line(10,10,10,17); line(14,10,14,17);
-            break;
-        case Icon::Controls:
-            line(3,7,6,7); line(12,7,21,7); line(3,17,12,17); line(18,17,21,17);
-            g.DrawEllipse(&pen,6,4,6,6); g.DrawEllipse(&pen,12,14,6,6);
-            break;
-        case Icon::Bluetooth:
-            line(5, 6, 18, 17); line(18, 17, 12, 22); line(12, 22, 12, 2);
-            line(12, 2, 18, 7); line(18, 7, 5, 18);
-            break;
-        case Icon::Keyboard:
-            round_rect(g, {1, 5, 23, 19}, 3, CLR_INVALID, color, 1.9f);
-            for (int i = 0; i < 5; ++i) for (int j = 0; j < 2; ++j) dot(5 + i*3.5f, 9 + j*3, 1);
-            line(8, 15, 16, 15);
-            break;
-        case Icon::Radio:
-            dot(12, 12, 2.4f);
-            for (int angle : {-48, 132}) {
-                g.DrawArc(&pen, 6, 6, 12, 12, (float)angle, 96.f);
-                g.DrawArc(&pen, 2, 2, 20, 20, (float)angle, 96.f);
-            }
-            break;
-        case Icon::Sun:
-            g.DrawEllipse(&pen, 7, 7, 10, 10);
-            line(12, 1, 12, 3); line(12, 21, 12, 23); line(1, 12, 3, 12); line(21, 12, 23, 12);
-            line(4, 4, 6, 6); line(18, 18, 20, 20); line(4, 20, 6, 18); line(18, 6, 20, 4);
-            break;
-        case Icon::Moon: {
-            G::GraphicsPath moon;
-            moon.AddBezier(10, 2, -2, 5, 1, 22, 13, 21);
-            moon.AddBezier(13, 21, 17, 21, 20, 18, 21, 15);
-            moon.AddBezier(21, 15, 13, 17, 6, 10, 10, 2);
-            moon.CloseFigure();
-            g.DrawPath(&pen, &moon);
-            break;
-        }
-        case Icon::Help:
-            g.DrawEllipse(&pen, 2, 2, 20, 20);
-            g.DrawBezier(&pen, 9, 9, 10, 5, 16, 6, 15, 10);
-            g.DrawBezier(&pen, 15, 10, 15, 12, 12, 12, 12, 14);
-            dot(12, 17, 1.1f);
-            break;
-        case Icon::Rescan:
-            g.DrawArc(&pen, 3, 3, 18, 18, 190.f, 145.f);
-            g.DrawArc(&pen, 3, 3, 18, 18, 10.f, 145.f);
-            line(21, 3, 21, 8); line(21, 8, 16, 8);
-            line(3, 21, 3, 16); line(3, 16, 8, 16);
-            break;
-        case Icon::Upload:
-            line(12, 3, 12, 15); line(7, 8, 12, 3); line(12, 3, 17, 8);
-            line(3, 15, 3, 20); line(3, 20, 21, 20); line(21, 20, 21, 15);
-            break;
-        case Icon::Arrow:
-            line(3, 12, 21, 12); line(15, 6, 21, 12); line(21, 12, 15, 18);
-            break;
-        case Icon::Clock:
-            g.DrawEllipse(&pen, 2, 2, 20, 20);
-            line(12, 6, 12, 12); line(12, 12, 16, 14);
-            break;
-        case Icon::Info:
-            g.DrawEllipse(&pen, 2, 2, 20, 20);
-            dot(12, 8, 1.2f); line(12, 12, 12, 16);
-            break;
-        case Icon::Check:
-            line(4, 12, 10, 18); line(10, 18, 21, 6);
-            break;
-        case Icon::Activity:
-            line(1, 12, 6, 12); line(6, 12, 10, 3); line(10, 3, 14, 21); line(14, 21, 18, 12); line(18, 12, 23, 12);
-            break;
-        case Icon::Copy:
-            round_rect(g, {8, 8, 21, 21}, 3, CLR_INVALID, color, 1.9f);
-            line(4, 15, 3, 14); line(3, 14, 3, 5); line(3, 5, 5, 3);
-            line(5, 3, 14, 3); line(14, 3, 15, 4);
-            break;
-        case Icon::Folder: {
-            G::Point points[] = {{2, 5}, {9, 5}, {12, 8}, {22, 8}, {22, 20}, {2, 20}, {2, 5}};
-            g.DrawLines(&pen, points, 7);
+    g.FillPath(&brush, &path);
+}
+
+inline void fill(G::Graphics &g, RECT r, COLORREF color) {
+    G::SolidBrush brush(gdip(color));
+    g.FillRectangle(&brush, (INT)r.left, (INT)r.top, (INT)(r.right - r.left), (INT)(r.bottom - r.top));
+}
+
+inline void dot(G::Graphics &g, float cx, float cy, float diameter, COLORREF color) {
+    G::SolidBrush brush(gdip(color));
+    g.FillEllipse(&brush, cx - diameter / 2, cy - diameter / 2, diameter, diameter);
+}
+
+// A line icon from the generated table, drawn on its 24 unit grid.
+inline void icon(G::Graphics &g, Icon symbol, float x, float y, float size, COLORREF color, float stroke = 1.75f) {
+    const float *d = icon_paths[(int)symbol];
+    const float s = size / 24.f;
+    auto point = [&](const float *v) { return G::PointF(x + s * v[0], y + s * v[1]); };
+    G::SolidBrush ink(gdip(color));
+    G::GraphicsPath path;
+    G::PointF at, start;
+    for (;;) {
+        const int op = (int)*d++;
+        if (op == 0) {
+            path.StartFigure();
+            at = start = point(d);
+            d += 2;
+        } else if (op == 1) {
+            const G::PointF to = point(d);
+            path.AddLine(at, to);
+            at = to;
+            d += 2;
+        } else if (op == 2) {
+            const G::PointF to = point(d + 4);
+            path.AddBezier(at, point(d), point(d + 2), to);
+            at = to;
+            d += 6;
+        } else if (op == 3) {
+            path.CloseFigure();
+            at = start;
+        } else if (op == 5) {
+            const G::PointF center = point(d);
+            const float width = stroke * s;
+            g.FillEllipse(&ink, center.X - width / 2, center.Y - width / 2, width, width);
+            d += 2;
+        } else {
             break;
         }
     }
-    g.Restore(state);
+    G::Pen pen(&ink, stroke * s);
+    pen.SetLineCap(G::LineCapRound, G::LineCapRound, G::DashCapRound);
+    pen.SetLineJoin(G::LineJoinRound);
+    g.DrawPath(&pen, &path);
 }
 
 } // namespace ui

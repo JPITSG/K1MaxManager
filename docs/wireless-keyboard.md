@@ -1,25 +1,25 @@
 # Phase 5 — wireless keyboard updates
 
-**Historical 0.0.6 rollout.** The user confirmed the wireless upgrade to 0.0.6. The current [Phase 6 release](wireless-radio.md) uses **Keyboard via BT** and **Radio via BT**. Existing enrollment carries forward. A fresh setup now installs 0.0.7 in A.
+**Historical 0.0.6 rollout.** The user confirmed the wireless upgrade to 0.0.6. The current [Phase 6 release](wireless-radio.md) updates both chips from the **Bluetooth** buttons in the Keyboard and Radio rows. Existing enrollment carries forward. A fresh setup now installs 0.0.7 in A.
 
 This is the first hardware test of the Bluetooth installer for the **K1 Max ANSI RGB**. The Windows updater carries the USB setup image (0.0.5), the wireless keyboard image (0.0.6), wired recovery (0.0.6) and radio 0.3.0. The installed radio stays on 0.3.0.
 
 ## First update
 
 1. Back up your VIA layout and macros. Keep the last working updater available. Use a charged keyboard and the same Windows account and PC throughout. Close VIA and other keyboard tools.
-2. Enter physical DFU by holding the button under Space while connecting USB and releasing it after about two seconds. Leave **Keep settings** on. When the card says **DFU ready**, choose **Set up via USB** in the **Wireless keyboard update** row. The separate **Flash keyboard** button performs wired recovery.
+2. Enter physical DFU by holding the button under Space while connecting USB and releasing it after about two seconds. Leave **Keep settings** on. When the Keyboard row says **DFU ready**, choose **Set up via USB**. **Flash by USB** performs wired recovery.
 3. Confirm setup. Leave power connected until verification and restart finish. With USB connected and the switch on BT, expect **0.0.5**, **Slot A** and radio **0.3.0**. The available 0.0.6 update is intentional.
 4. Select the Bluetooth slot paired to this PC. Disconnect USB, wake the keyboard, check typing and allow a few seconds for the battery reading. Use at least 30% charge. The update also accepts USB power, and the transfer still uses Bluetooth.
-5. Choose **Update via BT** and confirm. This replaces the Phase 3 test copy with the keyboard application. Stay on the same BT slot, avoid typing and allow several minutes. Expect two restarts while the new image is tested and confirmed. The updater waits for reconnection and checks the running version, slot and SHA-256 over Bluetooth.
-6. Expect **Keyboard 0.0.6 verified in Slot B.** Check typing and **RGB off** and **RGB on**. Power-cycle normally after completion and reconnect USB with the switch still on BT. Check 0.0.6, Slot B, radio 0.3.0 and your settings. Choosing **Update via BT** again on a current build reads the version and digest without reinstalling.
+5. Choose **Bluetooth** (or **Update**) in the Keyboard row and confirm. This replaces the Phase 3 test copy with the keyboard application. Stay on the same BT slot, avoid typing and allow several minutes. Expect two restarts while the new image is tested and confirmed. The updater waits for reconnection and checks the running version, slot and SHA-256 over Bluetooth.
+6. Expect **Keyboard 0.0.6 verified in Slot B.** Check typing and **RGB off** and **RGB on**. Power-cycle normally after completion and reconnect USB with the switch still on BT. Check 0.0.6, Slot B, radio 0.3.0 and your settings. Choosing **Bluetooth** in the Keyboard row again on a current build reads the version and digest without reinstalling.
 
 ## Interruptions and recovery
 
-- **Pause update** is available during upload. Resume accepts verified whole pages. A torn page or commit can require a new transfer from the beginning. On closing and reopening the app, choose **Update via BT** again. The keyboard reconstructs progress from flash.
-- After activation starts, wait for the keyboard to reconnect. If the result is unconfirmed, check typing, wake the same BT slot and try **Update via BT** again. If USB shows 0.0.6 in Slot B, the next check should verify that installation.
-- If the loader reports a failed trial, it keeps Slot A running and refuses to retry the same failed candidate. Save the Activity log. Avoid deliberately interrupting power. For recovery, use physical DFU and **Flash keyboard** to install the normal 0.0.6 wired image. This replaces the wireless enrollment. To enroll again, repeat **Set up via USB**. The two wired choices leave sector 5 intact.
+- **Pause** is available during upload. Resume accepts verified whole pages. A torn page or commit can require a new transfer from the beginning. On closing and reopening the app, choose **Bluetooth** in the Keyboard row again. The keyboard reconstructs progress from flash.
+- After activation starts, wait for the keyboard to reconnect. If the result is unconfirmed, check typing, wake the same BT slot and try **Bluetooth** in the Keyboard row again. If USB shows 0.0.6 in Slot B, the next check should verify that installation.
+- If the loader reports a failed trial, it keeps Slot A running and refuses to retry the same failed candidate. Save the Activity log. Avoid deliberately interrupting power. For recovery, use physical DFU and **Flash by USB** to install the normal 0.0.6 wired image. This replaces the wireless enrollment. To enroll again, repeat **Set up via USB**. The two wired choices leave sector 5 intact.
 - Windows keeps the signing key with the account used for setup. Changing PC or losing that key requires repeating USB setup. The app never sends a private key to the keyboard. Keep device identifiers in logs private. Do not send key files.
-- **Stage test** remains a separate radio transfer diagnostic for available staging storage on A. It cannot run on B. **Flash radio** still requires USB. Neither is needed here.
+- **Stage test** remains a separate radio transfer diagnostic for available staging storage on A. It cannot run on B. The Radio row's **Flash by USB** still requires USB. Neither is needed here.
 
 ## Trust and storage
 

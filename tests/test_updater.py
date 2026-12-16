@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import build_updater  # noqa: E402
+import make_icons  # noqa: E402
 import patch_radio  # noqa: E402
 
 CORE = ROOT / "updater/core"
@@ -68,6 +69,51 @@ class UpdaterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ticket.validate(data, prefix + field + changed)
 
+    def test_icon_paths(self):
+        # A half circle drawn as an arc must pass through its apex.
+        curves = [op for op in make_icons.parse_path("M2 12a10 10 0 0 1 20 0") if op[0] == make_icons.CURVE]
+        self.assertEqual(len(curves), 2)
+        x, y = curves[0][5:]
+        self.assertAlmostEqual(x, 12, places=6)
+        self.assertAlmostEqual(y, 2, places=6)
+        self.assertEqual(curves[-1][5:], (22.0, 12.0))
+        # Relative commands, implicit repeats and arc flags without separators.
+        self.assertEqual(make_icons.parse_path("m1 2 3 4v5H0z"),
+                         [(make_icons.MOVE, 1, 2), (make_icons.LINE, 4, 6), (make_icons.LINE, 4, 11),
+                          (make_icons.LINE, 0, 11), (make_icons.CLOSE,)])
+        self.assertEqual(make_icons.parse_path("M0 0a1 1 0 012 0"), make_icons.parse_path("M0 0a1 1 0 0 1 2 0"))
+        # A tiny stroke of its own is a dot; a tiny step within a shape is not.
+        self.assertEqual(make_icons.dots(make_icons.parse_path("M6 8h.01M3 3h.01v4")),
+                         [(make_icons.DOT, 6.005, 8.0), (make_icons.MOVE, 3, 3), (make_icons.LINE, 3.01, 3),
+                          (make_icons.LINE, 3.01, 7)])
+        keyboard = make_icons.icon_operations(make_icons.ICONS / "keyboard.svg")
+        self.assertEqual(sum(op[0] == make_icons.DOT for op in keyboard), 7)
+        # Every committed icon converts and stays on its 24 unit grid.
+        files = sorted(make_icons.ICONS.glob("*.svg"))
+        self.assertGreater(len(files), 20)
+        for file in files:
+            for operation in make_icons.icon_operations(file):
+                for value in operation[1:]:
+                    self.assertTrue(-1 <= value <= 25, f"{file.name}: {operation}")
+        header = make_icons.header()
+        for file in files:
+            self.assertIn(f"path_{make_icons.identifier(file.stem)}[]", header)
+
+    def test_license_notices_are_embedded(self):
+        with tempfile.TemporaryDirectory(prefix="k1max-updater-notices-") as folder:
+            generated = Path(folder)
+            build_updater.write_notices(generated / "notices.txt")
+            text = (generated / "notices.txt").read_text(encoding="utf-8")
+            build_updater.write_resources(generated / "updater.rc", generated / "icon.ico", generated / "keyboard.bin",
+                                          generated / "radio.bin", "0.0.1", "0.2.8")
+            resources = (generated / "updater.rc").read_text()
+        self.assertIn("IDR_NOTICES RCDATA", resources)
+        for owner in ("Lucide Icons and Contributors", "Cole Bemis", "The Inter Project Authors",
+                      "Reserved Font Name Cascadia Code"):
+            self.assertIn(owner, text)
+        for name in build_updater.FONT_RESOURCES.values():
+            self.assertTrue((build_updater.FONTS / name).is_file(), name)
+
     def test_windows_sources_compile(self):
         try:
             prefix = build_updater.find_toolchain()
@@ -76,6 +122,7 @@ class UpdaterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="k1max-updater-win-") as folder:
             generated = Path(folder)
             build_updater.write_bundle_header(generated / "bundle.h", b"k" * 100, "0.0.1", b"r" * 100, "0.2.8", "0" * 64)
+            make_icons.write(generated / "icons.h")
             include = ["-I" + str(generated), "-I" + str(CORE), "-I" + str(ROOT / "updater/win")]
             for name in build_updater.CORE_SOURCES:
                 subprocess.run([prefix + "gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", *include,

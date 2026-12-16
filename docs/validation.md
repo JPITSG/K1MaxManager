@@ -1,5 +1,13 @@
 # Validation record
 
+[Manager graphite interface](windows-updater.md), 2026-12-16 — **72 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The two new groups cover the icon path conversion and the licence texts embedded in the executable. Under Wine, the preview checks passed at 100%, 150% and 200% scaling for every simulated state in both themes. They confirm that text fits, no button clips or overlaps another, the painted title bar answers hit tests like a system one, a larger window stretches, a dialog drags and closes from its own header and cannot be resized, and the transfer state and disabled controls survive a theme change.
+
+This release changes only K1 Max Manager. Its keyboard, radio and service images match the previous release byte for byte. No hardware was flashed. On Windows 10 and 11, dragging, snapping and maximizing with the painted title bar, font smoothing and the log colours remain unverified.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| K1MaxManager.exe | Keyboard 0.1.1, radio 0.3.2, service 0.0.4 | 2,044,416 | `033271177c73e5fd976ffee59bb5fed82907a3027a5e1c4803f40499bdd9dcb5` |
+
 [Wireless RGB on keypress](features.md), 2026-12-16 — **70 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The original renderer, indicator, transport and Bluetooth command tests failed with the new expectations on 0.1.0. The patched QMK renderer now keeps an idle LED driver asleep when Manager or the schedule enables RGB. Tests cover a held key's release, the next press, repeated On while lit and after timeout, the 60-second boundary, overlays, reconnect after a shorter timeout, and manual and scheduled Off during typing. A new scheduled Off also clears the enable bit at zero brightness.
 
 The Manager build contains both keyboard images. Radio 0.3.2 and Lighting Service 0.0.4 match the previous release byte for byte. No hardware was flashed. Physical lighting, Bluetooth wake timing and battery consumption remain unverified.

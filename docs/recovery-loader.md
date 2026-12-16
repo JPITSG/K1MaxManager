@@ -7,7 +7,7 @@ This page describes the 0.0.4 release. The user confirmed the Slot A test. For t
 ## First physical test
 
 1. Use a K1 Max ANSI RGB. Export important VIA mappings and macros. Keep the last working updater available. Use a reliable USB data cable and stable power.
-2. Leave the existing radio **0.3.0** and the staged image alone. Use [physical DFU](windows-updater.md#keyboard-stm32-dfu) to install **keyboard 0.0.4** with **Keep settings** on. Hold the reset button under Space when connecting USB. Avoid Esc, which can reset settings. Select **Flash keyboard** and wait for verification and restart. Never interrupt a flash to test recovery.
+2. Leave the existing radio **0.3.0** and the staged image alone. Use [physical DFU](windows-updater.md#keyboard-stm32-dfu) to install **keyboard 0.0.4** with **Keep settings** on. Hold the reset button under Space when connecting USB. Avoid Esc, which can reset settings. Select **Flash by USB** in the Keyboard row and wait for verification and restart. Never interrupt a flash to test recovery.
 3. With the mode switch on BT and USB connected, choose **Rescan** if needed. The installed keyboard should read **0.0.4**, the firmware line **Slot A · Maintenance v2**, and the installed radio **0.3.0**. The slot letter comes from the running keyboard's vector table address over the USB bridge.
 4. After the update finishes, power-cycle normally. Check that the same slot and versions return, VIA settings survived, typing works and Bluetooth **RGB off** and **RGB on** still work on battery.
 5. To check the independent USB recovery path, enter physical DFU again after normal operation has been verified. Confirm **DFU ready**. No second flash is needed. Leave DFU by powering off and reconnecting normally. Check Slot A again.

@@ -6,7 +6,7 @@
 
 ## First physical test
 
-1. Check both installed versions. The user confirmed the final verification on keyboard **0.0.3** and radio **0.3.0**. The current build retains the diagnostic on Slot A with available storage. **Update via BT** is a separate operation. Use the [wired updater](windows-updater.md) for missing updates. The wireless payload is a second copy of this same radio image.
+1. Check both installed versions. The user confirmed the final verification on keyboard **0.0.3** and radio **0.3.0**. The current build retains the diagnostic on Slot A with available storage. Updating over Bluetooth is a separate operation. Use the [wired updater](windows-updater.md) for missing updates. The wireless payload is a second copy of this same radio image.
 2. Select this PC's BT slot. Make sure the keyboard is awake and charged to at least 30%. Unplug USB and confirm normal typing. USB power is also allowed, but the transfer always uses Bluetooth.
 3. Choose **Stage test** and confirm. Allow several minutes. Avoid typing or changing slots. Radio traffic and flash programming can delay input.
 4. After the first few percent, choose **Pause test**. Wait for **Transfer paused** and choose **Resume test**. The Activity log should report a nonzero count already verified. With an interrupted partial page, progress can go back by up to 1,023 bytes. Closing the app requests a pause. After restarting, **Stage test** discovers saved progress.

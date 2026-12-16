@@ -1,10 +1,10 @@
 # Solar lighting · Keyboard settings
 
-**Solar settings** in the top toolbar reads and writes one shared record on the K1 Max ANSI RGB keyboard. Keyboard 0.0.9 adds storage and the Bluetooth protocol. Radio 0.3.2 is unchanged. [Lighting Service 0.0.4](lighting-service.md#automatic-rgb) independently reads the record into memory and applies the current RGB schedule. Manager previews local switch times before saving.
+**Solar settings** in the title bar reads and writes one shared record on the K1 Max ANSI RGB keyboard. Keyboard 0.0.9 adds storage and the Bluetooth protocol. Radio 0.3.2 is unchanged. [Lighting Service 0.0.4](lighting-service.md#automatic-rgb) independently reads the record into memory and applies the current RGB schedule. Manager previews local switch times before saving.
 
 ## Test on the keyboard
 
-1. Use the existing enrollment and choose **Keyboard via BT**. Wait for 0.1.1 and the running image verification. Skip this step if the keyboard already runs 0.1.1 or later.
+1. Use the existing enrollment and update the keyboard over Bluetooth from the Keyboard row. Wait for 0.1.1 and the running image verification. Skip this step if the keyboard already runs 0.1.1 or later.
 2. Select this PC's BT slot. Open **Solar settings** and wait for the keyboard to respond. A new keyboard record starts empty. If you already have values saved, **Read** reloads them and discards unsaved edits.
 3. Enter approximate latitude, longitude and a signed whole number of seconds. Use up to two decimal places for coordinates, with a decimal point or comma. North and east are positive. South and west are negative.
 4. Choose **Save to keyboard**. Wait for **Saved and verified on the keyboard.** Close Manager, power-cycle the keyboard normally and reconnect. Reopen Manager and **Solar settings**. Check all three values locally. No need to share coordinates.

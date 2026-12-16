@@ -2,33 +2,35 @@
 
 `dist/K1MaxManager.exe` is the Windows x64 application for K1 Max ANSI RGB. It embeds both firmware images and the optional [K1 Max Lighting Service](lighting-service.md). Opening Manager does not install or run the service. Firmware operations retain their existing permissions. Service management requests administrator approval.
 
-Manager starts in **Light** mode on first use. Select **Light** or **Dark** in the top right to change the window, Help and confirmation dialogs. The choice is saved for your Windows account in `HKCU\Software\K1MaxManager` (the `DarkMode` DWORD). Switching themes leaves the active transfer, log and **Keep settings** choice intact.
+Manager opens in the light theme on first use. The sun or moon button in the title bar switches the window, Help and confirmation dialogs between light and dark. The choice is saved for your Windows account in `HKCU\Software\K1MaxManager` (the `DarkMode` DWORD). Switching themes leaves the active transfer, log and **Keep settings** choice intact.
 
-The keyboard, radio and lighting cards show installed and bundled versions side by side. Each card also shows the next step for the current connection.
+Manager paints its own title bar on Windows 10 and 11. Drag it to move the window, double-click it to maximize, and right-click it or press Alt+Space for the window menu. The maximize button offers Windows 11 snap layouts. The window resizes from its edges and never gets smaller than its design size, unless the screen is smaller.
 
-| Card | Installed version | Status |
+The table lists the keyboard, radio and Lighting Service with their installed and bundled versions side by side. A note under a row says what to do when something needs attention, and a banner above the table offers the recommended update.
+
+| Row | Installed version | Status |
 |---|---|---|
-| Keyboard | USB device version (QMK `usb.device_version`) | Current, Update available, DFU ready, Driver needed, USB offline |
-| Radio | Queried through the keyboard (command `0x60`), BT mode only | Current, Update available, Newer, Switch to BT, No reply, USB offline |
-| Lighting | Windows Service Control Manager, installed executable version and live status | Not installed, Running, Stopped, Checking, Unavailable |
+| Keyboard | USB device version (QMK `usb.device_version`) | Up to date, Update available, Updating, Verified, DFU ready, Driver needed, Multiple devices, USB offline |
+| Radio | Queried through the keyboard (command `0x60`), BT mode only | Up to date, Update available, Newer, Checking, Reading, Updating, Switch to BT, No reply, No bridge, Unavailable, USB offline |
+| Lighting service | Windows Service Control Manager, installed executable version and live status | Not installed, Running, Stopped, Update available, Working, Checking, Unavailable |
 
-Choose **Install service** in the Lighting card to install and start it. Use **Manage** for status, delayed testing, restart, stop, reinstall and removal. A newer bundle offers **Update service**. [Lighting Service 0.0.4](lighting-service.md#automatic-rgb) applies the current schedule on startup when the keyboard has valid settings.
+Choose **Install** in the Lighting service row to install and start it. Use **Manage** for status, delayed testing, restart, stop, reinstall and removal. A newer bundle offers **Update**. [Lighting Service 0.0.4](lighting-service.md#automatic-rgb) applies the current schedule on startup when the keyboard has valid settings.
 
-Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard card also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
+Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard row also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
 ## Solar settings
 
-The toolbar opens [Solar settings](solar-settings.md) for Bluetooth read, save and clear operations on keyboard 0.0.9 or later. The keyboard stores the three values. Manager checks readback and excludes the coordinates and offset from logs. For [manual overrides and reconnect monitoring](lighting-service.md#upgrade-and-check-reliability), install keyboard 0.1.1 with **Keyboard via BT** and choose **Update service** if your service is older than 0.0.4. Keep radio 0.3.2. The service reads the keyboard independently and holds the values in memory. The editor previews today’s sunrise, sunset and adjusted switch times. **Manage** shows the live target, next switch, last schedule confirmation, last pull and the last save or clear reported this session.
+**Solar settings** in the title bar opens the [editor](solar-settings.md) for Bluetooth read, save and clear operations on keyboard 0.0.9 or later. The keyboard stores the three values. Manager checks readback and excludes the coordinates and offset from logs. For [manual overrides and reconnect monitoring](lighting-service.md#upgrade-and-check-reliability), install keyboard 0.1.1 over Bluetooth from the Keyboard row and choose **Update** in the Lighting service row if your service is older than 0.0.4. Keep radio 0.3.2. The service reads the keyboard independently and holds the values in memory. The editor previews today’s sunrise, sunset and adjusted switch times. **Manage** shows the live target, next switch, last schedule confirmation, last pull and the last save or clear reported this session.
 
 ## Wireless keyboard and radio updates
 
-See [Phase 6 installation and failure handling](wireless-radio.md) before the first update. The two Bluetooth actions use the account enrolled during USB setup. Keep the same PC and BT slot selected. Use at least 60% battery or stable USB power for the radio.
+See [Phase 6 installation and failure handling](wireless-radio.md) before the first update. The Keyboard and Radio rows each have a **Bluetooth** button, which reads **Update** when the installed version is older. Both use the account enrolled during USB setup. Keep the same PC and BT slot selected. Use at least 60% battery or stable USB power for the radio.
 
-1. With an enrolled keyboard and radio 0.3.0, 0.3.1 or 0.3.2, choose **Keyboard via BT**. Expect several restarts as the keyboard returns to A and installs 0.1.1 in B. Wait for the running version, slot and SHA-256 check.
+1. With an enrolled keyboard and radio 0.3.0, 0.3.1 or 0.3.2, choose **Update** in the Keyboard row. Expect several restarts as the keyboard returns to A and installs 0.1.1 in B. Wait for the running version, slot and SHA-256 check.
 2. If the radio already reports 0.3.2, stop here. Otherwise run **Stage test** to check delivery of the compressed radio copy without installation.
-3. Choose **Radio via BT**. Keep power on while the radio is offline. Wait for **Radio 0.3.2 verified over Bluetooth.** The app displays the most recent Bluetooth checks when USB is disconnected.
+3. Choose **Update** in the Radio row. Keep power on while the radio is offline. Wait for **Radio 0.3.2 verified over Bluetooth.** The app displays the most recent Bluetooth checks when USB is disconnected.
 
-New enrollments use **Set up via USB** to install 0.1.1 directly in Slot A. **Flash keyboard** installs 0.1.1 as wired recovery and replaces enrollment. **Flash radio** is the separate USB radio update.
+New enrollments use **Set up via USB** to install 0.1.1 directly in Slot A. **Flash by USB** in the Keyboard row installs 0.1.1 as wired recovery and replaces enrollment. **Flash by USB** in the Radio row is the separate USB radio update.
 
 ## Wireless staging test
 
@@ -38,45 +40,45 @@ The Phase 6 test uses the same package and memory layout as the radio installati
 
 For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.1.1** and **radio 0.3.2**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
-Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. On keyboard 0.1.1, **RGB on** enables the backlight for the next keypress. Repeating On leaves a lit backlight and its 60-second timer alone. **RGB off** clears the base lighting even while you type and prevents further typing from relighting it. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
+Choose **RGB off** or **RGB on** in the Backlight panel. The acknowledgement comes from the keyboard via Bluetooth. The keyboard and radio rows can show **USB offline** during normal wireless control. On keyboard 0.1.1, **RGB on** enables the backlight for the next keypress. Repeating On leaves a lit backlight and its 60-second timer alone. **RGB off** clears the base lighting even while you type and prevents further typing from relighting it. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 
 ## Bluetooth link test
 
-**Test Bluetooth** runs a temporary read/write check against the paired K1 Max on Windows 10 version 1703 or later. No firmware installation is needed. It works with USB unplugged. A data cable lets the app independently check the Bluetooth test values through the STM32. The two flash cards show USB status, so **USB offline** is expected on battery.
+**Test link** in the Bluetooth link panel runs a temporary read/write check against the paired K1 Max on Windows 10 version 1703 or later. No firmware installation is needed. It works with USB unplugged. A data cable lets the app independently check the Bluetooth test values through the STM32. The keyboard and radio rows show USB status, so **USB offline** is expected on battery.
 
 1. Select **BT** and the slot paired to this PC. Confirm you can type over Bluetooth. Close VIA and other keyboard tools.
-2. Connect USB without changing the mode switch. Wait for the installed versions to appear. Choose **Test Bluetooth**. Expect **Bluetooth passed 2/2** and **USB bridge passed 2/2**.
-3. Unplug USB, wake the keyboard, wait for **USB disconnected**, then choose **Test Bluetooth** again. Expect **Bluetooth passed 2/2** and **USB bridge not tested**.
+2. Connect USB without changing the mode switch. Wait for the installed versions to appear. Choose **Test link**. Expect **Bluetooth passed 2/2** and **USB bridge passed 2/2**.
+3. Unplug USB, wake the keyboard, wait for **USB disconnected**, then choose **Test link** again. Expect **Bluetooth passed 2/2** and **USB bridge not tested**.
 
-If the USB check is unconfirmed, check that the cable supports data, choose **Rescan**, wait for the radio version and retry. For other failures, record the result and the last Bluetooth entries in **Activity**. See [Phase 1 and the wireless roadmap](bluetooth-link.md) for what the checks prove. Both USB flash buttons require a cable. The separate wireless row uses Bluetooth after setup.
+If the USB check is unconfirmed, check that the cable supports data, choose **Rescan**, wait for the radio version and retry. For other failures, record the result and the last Bluetooth entries in **Activity**. See [Phase 1 and the wireless roadmap](bluetooth-link.md) for what the checks prove. **Flash by USB** needs a cable. The **Bluetooth** buttons work without one after setup.
 
 ## Keyboard (STM32 DFU)
 
 1. Unplug the USB cable and remove the Space keycap.
 2. Hold the reset button beneath it, plug in USB, release after about 2 s. Holding Esc while plugging in also enters the bootloader, but QMK then resets the keyboard's settings.
-3. At **DFU ready**, choose whether to keep settings. Use **Set up via USB** for wireless enrollment or **Flash keyboard** for wired recovery.
+3. At **DFU ready**, choose whether to keep settings. Use **Set up via USB** for wireless enrollment or **Flash by USB** for wired recovery.
 
 Keep power connected through verification and restart. The updater reads the existing loader and leaves a matching one intact. It writes and checks the primary application before replacing a different loader. The reset vectors are written last, then the updater reads everything back before leaving DFU. It never erases sector 5. An interruption can require the physical DFU procedure above, especially while sector 0 is being replaced.
 
 **Keep settings** (default) skips the 16 KiB QMK settings sector at `0x08004000`. The firmware can still reset settings if their layout is incompatible. With this choice turned off the updater erases that sector and verifies it is blank. Full-image tools such as QMK Toolbox overwrite it either way. Export important VIA mappings and macros before flashing.
 
-The bootloader (`STM32 BOOTLOADER`, 0483:DF11) must be bound to Windows' WinUSB driver once per PC. If the driver is missing, the card shows **Driver needed**. Without downloads: Device Manager › STM32 BOOTLOADER › Update driver › Browse my computer › Let me pick › Universal Serial Bus devices › WinUsb Device. Zadig (WinUSB) and QMK Toolbox's driver installer also work. The updater does not install drivers or certificates itself.
+The bootloader (`STM32 BOOTLOADER`, 0483:DF11) must be bound to Windows' WinUSB driver once per PC. If the driver is missing, the Keyboard row shows **Driver needed**. Without downloads: Device Manager › STM32 BOOTLOADER › Update driver › Browse my computer › Let me pick › Universal Serial Bus devices › WinUsb Device. Zadig (WinUSB) and QMK Toolbox's driver installer also work. The updater does not install drivers or certificates itself.
 
 Before writing, the updater requires exactly one bootloader, a DfuSe (DFU 1.1a) interface with the expected sector layout at `0x08000000` and enough accessible flash for the image. It checks the loader and application vectors, their SHA-256 digests, the DFU suffix target (0483:DF11) and the CRC.
 
 ## Radio (LKBT51)
 
-These steps cover wired installation. For Bluetooth use [Radio via BT](wireless-radio.md).
+These steps cover wired installation. For Bluetooth use [the Radio row's Bluetooth button](wireless-radio.md).
 
 1. Flash the keyboard first if it shows **Update available**. Radio flashing needs keyboard firmware with maintenance protocol 2 (this project's builds since 2026-09-08).
 2. Set the mode switch to **BT** and keep the USB cable connected.
-3. **Flash radio**. The transfer takes about two minutes; do not type, switch modes or unplug.
+3. Choose **Flash by USB** in the Radio row. The transfer takes about two minutes; do not type, switch modes or unplug.
 
 This is the protocol of the hardware-verified [Windows diagnostic updater](radio-updater.md), ported to C: exclusive maintenance mode, 16-byte indexed blocks with running-CRC acknowledgements and bounded retries, final verification, activation, and a fresh version query after the radio restarts. Maintenance mode is always exited afterwards, including after a failure. It uses a hardware reset, not the pairing-erasing factory reset.
 
 ## Starting from idle
 
-On an already paired K1 Max, use **Keyboard via BT** first, then **Radio via BT**. The first update still runs through the previously installed radio. After installing radio 0.3.2, let the connected keyboard idle until its lighting goes out. Without pressing a key, run **Keyboard via BT** and **Radio via BT** again. Current versions are verified without another installation. For a transfer test, **Stage test** exercises the signed upload without activation.
+On an already paired K1 Max, update over Bluetooth from the Keyboard row first, then from the Radio row. The first update still runs through the previously installed radio. After installing radio 0.3.2, let the connected keyboard idle until its lighting goes out. Without pressing a key, choose **Bluetooth** in both rows again. Current versions are verified without another installation. For a transfer test, **Stage test** exercises the signed upload without activation.
 
 Windows attempts [uncached service discovery](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) even if an initially selected paired device is marked offline. A disconnected keyboard that has stopped listening can still require a physical wake. Awake or asleep, the app checks the same single paired device, service and characteristic properties, model, PnP ID and radio revision before sending update messages.
 
@@ -86,7 +88,7 @@ Discovery and the initial keyboard challenge share a 25-second asynchronous wait
 
 ## Bluetooth access during discovery
 
-After checking the model and radio version, Manager requests only the required value on the vendor service. Activity shows `1912/2B12` for updates, RGB and solar settings or `1912/2B15` for **Test Bluetooth**. A **Verified** result on the Lighting card describes the service's last check. Manager opens its own connection.
+After checking the model and radio version, Manager requests only the required value on the vendor service. Activity shows `1912/2B12` for updates, RGB and solar settings or `1912/2B15` for **Test link**. **Bluetooth verified** in the Lighting service row describes the service's last check. Manager opens its own connection.
 
 If Windows denies discovery of that value or reports a sharing conflict, Manager closes its Bluetooth handles and tries once more after half a second. It keeps the original startup deadline, checks the same paired device and radio revision again, [requests access](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.requestaccessasync) and [opens the service for shared use](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.openasync). A permission refusal or another discovery failure ends the attempt. This retry covers discovery only. It never repeats a firmware command.
 
@@ -108,7 +110,7 @@ python3 scripts/patch_radio.py --download            # radio image
 python3 scripts/build_updater.py                     # dist/K1MaxManager.exe
 ```
 
-The build first compiles the service and embeds its version and SHA-256. It uses the MinGW-w64 x86_64 cross compiler (`--toolchain`, `MINGW_TOOLCHAIN`, `/opt/mingw-w64-gcc-*` or `PATH`) and the project's Pillow for the app icon. The build refuses to embed a keyboard image older than its sources, a radio image other than the reviewed hash, or versions that do not fit their fields. The executable is statically linked and byte-reproducible. The build adds its SHA-256 to `dist/SHA256SUMS`.
+The build first compiles the service and embeds its version and SHA-256. It uses the MinGW-w64 x86_64 cross compiler (`--toolchain`, `MINGW_TOOLCHAIN`, `/opt/mingw-w64-gcc-*` or `PATH`) and the project's Pillow for the app icon. It turns the icons in `updater/assets/icons` into drawing paths (`scripts/make_icons.py`) and embeds the interface fonts in `updater/assets/fonts`. The build refuses to embed a keyboard image older than its sources, a radio image other than the reviewed hash, or versions that do not fit their fields. The executable is statically linked and byte-reproducible. The build adds its SHA-256 to `dist/SHA256SUMS`.
 
 For screenshots and device-free UI checks, build the separate preview executable. It uses simulated states, skips hardware access and neither reads nor saves your theme preference.
 
@@ -116,10 +118,10 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--check` to exercise both theme buttons, check hint layout and confirm the transfer state and disabled controls survive the change. The check exits with code 0 on success. Available states are `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking`, `authorizing`, `service`, `svcstop`, `svcupdate`, `svcoffline`, `svcdenied`, `svcsync`, `svcempty`, `svcinvalid`, `svccached`, `svclegacy`, `svcretry`, `svcdeclined`, `svcmanual` and `svcnowatch`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
+On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--open=solar`, `service`, `help`, `flash` (with `--state=dfu`) or `confirm` to open that dialog. Add `--check` to verify that text fits, that no button clips or overlaps, that the painted title bar answers like the system's, that a larger window stretches, that a dialog drags and closes from its own header and cannot be resized, and that the transfer state and disabled controls survive a theme change. The check exits with code 0 on success. Available states are `ready`, `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking`, `authorizing`, `service`, `svcstop`, `svcupdate`, `svcoffline`, `svcdenied`, `svcsync`, `svcempty`, `svcinvalid`, `svccached`, `svclegacy`, `svcretry`, `svcdeclined`, `svcmanual` and `svcnowatch`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 
 ## Verification status
 
-The redesigned interface passed device-free checks under Wine. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user also confirmed RGB, staging and the Phase 4 wired test. The user confirmed the Phase 5 update to 0.0.6 over Bluetooth. The user reported successful Phase 6 upgrades with repeated keypresses during startup at 0%, then confirmed both Bluetooth update paths worked after the wake changes. The user confirmed the subsequent 0.0.9 keyboard upgrade and solar settings save. The log does not establish whether the new discovery retry ran. The radio protocol itself is the one previously verified with the C# updater.
+The graphite interface passed device-free checks under Wine at 100%, 150% and 200% scaling. Wine's GDI+ draws shapes without antialiasing, and Wine cannot show how the title bar behaves on a Windows desktop, so the appearance and the title bar both await a look on Windows. The user reported [successful Phase 1 Bluetooth tests](validation.md) with and without USB on Windows. The user also confirmed RGB, staging and the Phase 4 wired test. The user confirmed the Phase 5 update to 0.0.6 over Bluetooth. The user reported successful Phase 6 upgrades with repeated keypresses during startup at 0%, then confirmed both Bluetooth update paths worked after the wake changes. The user confirmed the subsequent 0.0.9 keyboard upgrade and solar settings save. The log does not establish whether the new discovery retry ran. The radio protocol itself is the one previously verified with the C# updater.
