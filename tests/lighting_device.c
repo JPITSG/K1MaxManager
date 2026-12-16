@@ -1,7 +1,7 @@
 // Device-less receiver for the service check. No operation may enter an
 // update or write a byte of flash. Only the renderer is modeled here.
 #include "radio_install.h"
-#include "solar.h"
+#include "timeouts.h"
 #include <assert.h>
 
 static solar_record record;
@@ -42,4 +42,13 @@ void ota_schedule_restart(void) { assert(false); }
 bool rf_power_ok(void) { assert(false);return false; }
 bool rf_program(unsigned off,const uint8_t *data,unsigned length) {
     (void)off;(void)data;(void)length;assert(false);return false;
+}
+
+bool timeout_load(solar_record *value) {
+    *value=timeout_record(BT_MINUTES_DEFAULT,RGB_SECONDS_DEFAULT);
+    return true;
+}
+bool timeout_store(const solar_record *value) { (void)value;assert(false);return false; }
+void k1_apply_timeouts(const solar_record *before,const solar_record *after) {
+    (void)before;(void)after;assert(false);
 }

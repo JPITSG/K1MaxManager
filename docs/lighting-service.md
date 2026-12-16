@@ -6,7 +6,7 @@ Version **0.0.4** reads [solar settings](solar-settings.md) over Bluetooth, calc
 
 ## Upgrade and check reliability
 
-1. Reopen **K1 Max Manager** on the enrolled PC. With the existing radio 0.3.2 and the same Bluetooth slot selected, choose **Update** in the Keyboard row. Wait for keyboard **0.1.1** and successful running-image verification. The keyboard may restart several times. Leave the radio alone.
+1. Reopen **K1 Max Manager** on the enrolled PC. With the existing radio 0.3.2 and the same Bluetooth slot selected, choose **Update** in the Keyboard row. Wait for keyboard **0.1.2** and successful running-image verification. The keyboard may restart several times. Leave the radio alone.
 2. If the installed service is older than **0.0.4**, choose **Update** in the Lighting service row and approve the Windows prompt. Open **Manage**. Look for **Synced**, the expected schedule and **Watching reconnects**. Keep the saved coordinates private.
 3. Pick the opposite RGB state with a Manager button. Expect **Manual** after the service checks. For a physical lighting key, choose **Check now** to see its effect without waiting for the next event. That check should preserve your choice. The service has no continuous key listener.
 4. Switch to another Bluetooth slot and back without turning the keyboard off. The choice should survive. When Windows reports the reconnect, the session count advances. A full power cycle intentionally forgets the override. After the keyboard reconnects, the base lighting should match the schedule again.
@@ -25,7 +25,7 @@ After the upgrade, wait for **Running**, **Verified** and **Synced**. Open **Man
 | +3600 seconds | One hour after sunset | One hour before sunrise |
 | −3600 seconds | One hour before sunset | One hour after sunrise |
 
-With keyboard **0.1.1**, **On · Confirmed** means the backlight is enabled. At sunset a dark keyboard waits for the next physical keypress. Typing restarts a 60-second connected idle timer. At sunrise the keyboard disables the backlight and clears it even if you are typing. Status lights can still appear independently.
+With keyboard **0.1.1** or later, **On · Confirmed** means the backlight is enabled. At sunset a dark keyboard waits for the next physical keypress. Typing restarts the connected idle timer. The default is 60 seconds. Keyboard 0.1.2 adds [adjustable timeouts](windows-updater.md#idle-timeouts). At sunrise the keyboard disables the backlight and clears it even if you are typing. Status lights can still appear independently.
 
 **Solar settings** previews changes as you type. Saving makes the service fetch and apply the new schedule. **Clear** removes the keyboard record and disables future switches. **Manage → Stop** pauses the service until it starts again, including at the next Windows startup. Neither action resets the current RGB state.
 
@@ -36,7 +36,7 @@ With keyboard **0.1.1**, **On · Confirmed** means the backlight is enabled. At 
 3. Wait for **Saved values synced**. Verify the date, time and direction under **Next switch**, then close Manager. Keep Windows awake and the paired BT slot selected. Allow a few seconds for Bluetooth delivery. For On, leave the keys untouched until after the switch, then press a key to light them. For Off, type across the switch and check that the backlight goes out.
 4. Reopen Manager and verify **Last schedule confirmation** changed to the expected state and time. Restore the original offset and check that the normal schedule returns.
 
-**Confirmed** means the keyboard reported that its base effect matches the scheduled target. The usual 60-second wireless idle timeout can still turn the lights off. **Manual** means the base setting differs from the target for an interval already handled. The keyboard remembers that interval in RAM across sleep and Bluetooth slot changes. The same interval remains in effect if the service restarts. A new interval, a change to the saved settings or a keyboard power cycle releases the override. If the schedule has no upcoming transition, the manual choice can last until settings change or the keyboard restarts.
+**Confirmed** means the keyboard reported that its base effect matches the scheduled target. The configured wireless idle timeout can still turn the lights off. **Manual** means the base setting differs from the target for an interval already handled. The keyboard remembers that interval in RAM across sleep and Bluetooth slot changes. The same interval remains in effect if the service restarts. A new interval, a change to the saved settings or a keyboard power cycle releases the override. If the schedule has no upcoming transition, the manual choice can last until settings change or the keyboard restarts.
 
 **Pending** means the service needs a fresh keyboard check. **Retry pending** means it could not confirm the command. **Declined** means the keyboard explicitly refused it. Check the battery and wake the keyboard, then choose **Check now**. An explicit refusal leaves the service waiting for another check or transition rather than repeatedly requesting light from a low battery.
 

@@ -1,5 +1,15 @@
 # Validation record
 
+[Idle timeouts](windows-updater.md#idle-timeouts), 2026-12-16 — **73 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The custom radio duration and RGB limits failed against the previous fixed values. The new tests exercise the Manager sender, keyboard receiver, QMK wear leveling, interrupted writes, stale and incomplete reads, lost acknowledgements, storage failures and changes across reconnects. The patched TC32 radio accepted live configuration and decoded 1, 7, 1,440 and 2,184 minutes while retaining the settings reply path. The Cortex-M4 reset and wireless install tests now recognize GCC's private LTO suffix on the startup confirmation function.
+
+The Wine preview checked both themes at 100%, 150% and 200% scaling, including invalid input, save, defaults and reloading the saved values. Manager embeds both keyboard images. Radio 0.3.2 and Lighting Service 0.0.4 are unchanged. No hardware was flashed. Physical persistence after a power cycle, idle disconnect timing, RGB shutoff and battery use remain unverified.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB template | 0.1.2 | 114,088 | `4306835ec19302634fc19bd07ccbe80a4634511a7fe7f13f628826dfdbf89069` |
+| Keyboard wireless application | 0.1.2 | 81,304 | `c8fdc7b06b40b00bf29be9a907c6e555cf7faaa41b266ebecb3a444742661dc4` |
+| K1MaxManager.exe | Keyboard 0.1.2, radio 0.3.2, service 0.0.4 | 2,053,120 | `4dd8efc8fc2227afc5d3fe55564ee2ed1ce4d49507900826b8df748261ea06dc` |
+
 [Manager graphite interface](windows-updater.md), 2026-12-16 — **72 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The two new groups cover the icon path conversion and the licence texts embedded in the executable. Under Wine, the preview checks passed at 100%, 150% and 200% scaling for every simulated state in both themes. They confirm that text fits, no button clips or overlaps another, the painted title bar answers hit tests like a system one, a larger window stretches, a dialog drags and closes from its own header and cannot be resized, and the transfer state and disabled controls survive a theme change.
 
 This release changes only K1 Max Manager. Its keyboard, radio and service images match the previous release byte for byte. No hardware was flashed. On Windows 10 and 11, dragging, snapping and maximizing with the painted title bar, font smoothing and the log colours remain unverified.

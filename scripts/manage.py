@@ -261,7 +261,9 @@ def build(args):
                          "app_sha256": factory[0x3F18:0x3F38].hex(), "alternate_sha256": factory[0x3F38:0x3F58].hex(),
                          "owner_modulus_sha256": factory[0x3F58:0x3F78].hex() if args.boot_public_key else None},
                 "target": TARGET, "keymap": "default", "keyboard_version": keyboard_version(),
-                "connection_idle_seconds": 86400,
+                "connection_idle_seconds": 86400,  # Default before a Manager edit
+                "idle_timeouts": {"bluetooth_minutes": {"min": 1, "max": 2184, "default": 1440},
+                                  "connected_rgb_seconds": {"min": 1, "max": 3600, "default": 60}},
                 "radio_requirement": {"firmware": patch_radio.OUTPUT_NAME, "version": patch_radio.REPORTED_VERSION.decode(),
                                       "sha256": patch_radio.OUTPUT_SHA256,
                                       "config_marker_hex": "2448", "wire_timeout": 43200,

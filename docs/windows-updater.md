@@ -18,19 +18,38 @@ Choose **Install** in the Lighting service row to install and start it. Use **Ma
 
 Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as **Update available**. The keyboard row also reports the transport mode and whether the firmware has the maintenance mode the radio update needs.
 
+## Idle timeouts
+
+Use keyboard **0.1.2** or later and a supported radio (0.3.0, 0.3.1 or 0.3.2). If the keyboard is on 0.1.1, choose **Update** in the Keyboard row first. Radio 0.3.2 and Lighting Service 0.0.4 need no update. These settings work without the service.
+
+1. Select the Bluetooth slot paired with this PC and wake the keyboard. Click **Timeouts** in the title bar. Manager reads both values over Bluetooth.
+2. Enter whole numbers for the settings below. For a 15-minute Bluetooth timeout, enter 0 hours and 15 minutes.
+3. Choose **Save to keyboard** and wait for **Saved and verified on the keyboard.** Manager reads the record back in a new transaction. Both settings apply immediately and persist across power cycles and host changes.
+
+| Setting | Range | Default | Effect |
+|---|---|---|---|
+| Bluetooth connection | 1 min to 36 h 24 min | 24 h | Sets the radio's connected idle limit. The host, a weak signal or low battery can end a connection sooner. |
+| Wireless RGB | 1 to 3600 seconds | 60 seconds | Sets how long enabled RGB stays on after the last press or release while connected over Bluetooth or 2.4 GHz. |
+
+**Read** discards edits and reloads the keyboard. **Defaults** fills in the original values. Choose **Save to keyboard** to apply them. If another paired host changed the settings, read again before saving. A factory reset restores both defaults.
+
+Changing the RGB timeout leaves a dark keyboard dark. A shorter timeout can turn the backlight off immediately if the last keystroke was long enough ago. Loss of the wireless connection can also shorten the lighting interval. USB lighting, status indicators, pairing and reconnect timing keep their usual behavior.
+
+![Idle timeouts in Manager](images/timeouts.png)
+
 ## Solar settings
 
-**Solar settings** in the title bar opens the [editor](solar-settings.md) for Bluetooth read, save and clear operations on keyboard 0.0.9 or later. The keyboard stores the three values. Manager checks readback and excludes the coordinates and offset from logs. For [manual overrides and reconnect monitoring](lighting-service.md#upgrade-and-check-reliability), install keyboard 0.1.1 over Bluetooth from the Keyboard row and choose **Update** in the Lighting service row if your service is older than 0.0.4. Keep radio 0.3.2. The service reads the keyboard independently and holds the values in memory. The editor previews today’s sunrise, sunset and adjusted switch times. **Manage** shows the live target, next switch, last schedule confirmation, last pull and the last save or clear reported this session.
+**Solar settings** in the title bar opens the [editor](solar-settings.md) for Bluetooth read, save and clear operations on keyboard 0.0.9 or later. The keyboard stores the three values. Manager checks readback and excludes the coordinates and offset from logs. For [manual overrides and reconnect monitoring](lighting-service.md#upgrade-and-check-reliability), install keyboard 0.1.2 over Bluetooth from the Keyboard row and choose **Update** in the Lighting service row if your service is older than 0.0.4. Keep radio 0.3.2. The service reads the keyboard independently and holds the values in memory. The editor previews today’s sunrise, sunset and adjusted switch times. **Manage** shows the live target, next switch, last schedule confirmation, last pull and the last save or clear reported this session.
 
 ## Wireless keyboard and radio updates
 
 See [Phase 6 installation and failure handling](wireless-radio.md) before the first update. The Keyboard and Radio rows each have a **Bluetooth** button, which reads **Update** when the installed version is older. Both use the account enrolled during USB setup. Keep the same PC and BT slot selected. Use at least 60% battery or stable USB power for the radio.
 
-1. With an enrolled keyboard and radio 0.3.0, 0.3.1 or 0.3.2, choose **Update** in the Keyboard row. Expect several restarts as the keyboard returns to A and installs 0.1.1 in B. Wait for the running version, slot and SHA-256 check.
+1. With an enrolled keyboard and radio 0.3.0, 0.3.1 or 0.3.2, choose **Update** in the Keyboard row. Expect several restarts as the keyboard returns to A and installs 0.1.2 in B. Wait for the running version, slot and SHA-256 check.
 2. If the radio already reports 0.3.2, stop here. Otherwise run **Stage test** to check delivery of the compressed radio copy without installation.
 3. Choose **Update** in the Radio row. Keep power on while the radio is offline. Wait for **Radio 0.3.2 verified over Bluetooth.** The app displays the most recent Bluetooth checks when USB is disconnected.
 
-New enrollments use **Set up via USB** to install 0.1.1 directly in Slot A. **Flash by USB** in the Keyboard row installs 0.1.1 as wired recovery and replaces enrollment. **Flash by USB** in the Radio row is the separate USB radio update.
+New enrollments use **Set up via USB** to install 0.1.2 directly in Slot A. **Flash by USB** in the Keyboard row installs 0.1.2 as wired recovery and replaces enrollment. **Flash by USB** in the Radio row is the separate USB radio update.
 
 ## Wireless staging test
 
@@ -38,9 +57,9 @@ The Phase 6 test uses the same package and memory layout as the radio installati
 
 ## Bluetooth RGB
 
-For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.1.1** and **radio 0.3.2**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
+For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.1.2** and **radio 0.3.2**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
-Choose **RGB off** or **RGB on** in the Backlight panel. The acknowledgement comes from the keyboard via Bluetooth. The keyboard and radio rows can show **USB offline** during normal wireless control. On keyboard 0.1.1, **RGB on** enables the backlight for the next keypress. Repeating On leaves a lit backlight and its 60-second timer alone. **RGB off** clears the base lighting even while you type and prevents further typing from relighting it. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
+Choose **RGB off** or **RGB on** in the Backlight panel. The acknowledgement comes from the keyboard via Bluetooth. The keyboard and radio rows can show **USB offline** during normal wireless control. On keyboard 0.1.2, **RGB on** enables the backlight for the next keypress. Repeating On leaves a lit backlight and its configured idle timer alone. **RGB off** clears the base lighting even while you type and prevents further typing from relighting it. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 
 ## Bluetooth link test
 
@@ -118,7 +137,7 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--open=solar`, `service`, `help`, `flash` (with `--state=dfu`) or `confirm` to open that dialog. Add `--check` to verify that text fits, that no button clips or overlaps, that the painted title bar answers like the system's, that a larger window stretches, that a dialog drags and closes from its own header and cannot be resized, and that the transfer state and disabled controls survive a theme change. The check exits with code 0 on success. Available states are `ready`, `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking`, `authorizing`, `service`, `svcstop`, `svcupdate`, `svcoffline`, `svcdenied`, `svcsync`, `svcempty`, `svcinvalid`, `svccached`, `svclegacy`, `svcretry`, `svcdeclined`, `svcmanual` and `svcnowatch`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
+On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--open=timeouts`, `solar`, `service`, `help`, `flash` (with `--state=dfu`) or `confirm` to open that dialog. Add `--check` to verify that text fits, that no button clips or overlaps, that the painted title bar answers like the system's, that a larger window stretches, that a dialog drags and closes from its own header and cannot be resized, and that the transfer state and disabled controls survive a theme change. The check exits with code 0 on success. Available states are `ready`, `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking`, `authorizing`, `service`, `svcstop`, `svcupdate`, `svcoffline`, `svcdenied`, `svcsync`, `svcempty`, `svcinvalid`, `svccached`, `svclegacy`, `svcretry`, `svcdeclined`, `svcmanual` and `svcnowatch`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 

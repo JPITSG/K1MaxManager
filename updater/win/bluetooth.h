@@ -3,23 +3,23 @@
 #include <windows.h>
 #include <string>
 #include "k1_ota.h"
-#include "k1_solar.h"
+#include "k1_timeouts.h"
 
 constexpr UINT WM_K1_STEP = WM_APP + 17;
 constexpr UINT WM_K1_OPEN_BLE = WM_APP + 16;
 LRESULT open_ble_on_ui(LPARAM request);
 void close_ble_ui();
 
-enum class BluetoothAction { Test, Off, On, Stage, Install, Radio, Solar };
+enum class BluetoothAction { Test, Off, On, Stage, Install, Radio, Solar, Timeouts };
 
 struct BluetoothResult {
     bool ble_ok = false, usb_expected = false, usb_ok = false;
     std::string message;
     char confirmed_slot = 0;
     std::string radio = {};
-    k1_solar_job solar{};
+    k1_settings_job settings{};
 };
 
 // Run only on explicit user requests, serialized with USB operations.
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash, k1_solar_job *solar);
+                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash, k1_settings_job *settings);

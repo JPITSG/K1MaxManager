@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "quantum.h"
+#include "timeouts.h"
 #include "lighting.h"
 #include "k1_keycodes.h"
 #include "keychron_log.h"
@@ -20,6 +21,11 @@ static rgb_t pixels[87];
 static module_param_t radio;
 keymap_config_t keymap_config;
 led_config_t g_led_config;
+
+static solar_record timers;
+static uint32_t rgb_timeout;
+bool timeout_load(solar_record *out) { *out=timers; return true; }
+void rgb_matrix_disable_timeout_set(uint32_t value) { rgb_timeout=value; }
 
 uint32_t timer_read32(void) { return now; }
 uint32_t timer_elapsed32(uint32_t then) { return now - then; }
@@ -223,10 +229,22 @@ static void disabled_hints_test(void) {
 }
 
 static void pairing_test(void) {
+    timers=timeout_record(BT_MINUTES_DEFAULT,RGB_SECONDS_DEFAULT);
     lkbt51_param_init();
     assert(radio.connected_idle_timeout==43200 && radio.product_id==0x0A10 && radio.report_rate==90);
     assert(radio.rsvd1==0x24 && radio.rsvd2==0x48);
     assert((uint32_t)radio.connected_idle_timeout*2==K1_CONNECTION_SECONDS && K1_CONNECTION_SECONDS==86400);
+    timers=timeout_record(7,15);
+    lkbt51_param_init();
+    assert(radio.connected_idle_timeout==210 && radio.rsvd1==0x24 && radio.rsvd2==0x48);
+    unsigned before=param_writes;
+    solar_record next=timeout_record(7,1);
+    k1_apply_timeouts(&timers,&next);
+    assert(param_writes==before && rgb_timeout==1000);
+    timers=timeout_record(BT_MINUTES_MAX,1);
+    k1_apply_timeouts(&next,&timers);
+    assert(param_writes==before+1 && radio.connected_idle_timeout==65520);
+    assert(radio.pairing_timeout==180 && radio.reconnect_timeout==5);
     transport=TRANSPORT_BLUETOOTH; now=0;
     keyrecord_t record={.event.pressed=true};
     process_record_keychron_wireless(BT_HST3,&record);

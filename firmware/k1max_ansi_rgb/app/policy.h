@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-/* Radio retention and MCU/RGB sleep are deliberately independent. */
+/* Factory defaults. Radio retention and MCU/RGB sleep are independent. */
 #define K1_CONNECTION_SECONDS (24UL * 60UL * 60UL)
 /* LKBT51 0.2.2 idle extension: reserved bytes 24 48 select two-second units.
  * Stock radio firmware ignores the marker and retains a 12-hour timeout.
@@ -23,5 +23,5 @@
 #define K1_LOG_CAPACITY 128
 
 #if K1_CONNECTION_SECONDS != 86400UL
-#    error "This firmware requires a 24-hour wireless connected idle timeout"
+#    error "The default connected idle timeout is 24 hours"
 #endif

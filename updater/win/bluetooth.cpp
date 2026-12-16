@@ -295,7 +295,7 @@ struct Session {
     bool signing;
     std::string revision;
     bool (*activate)(void *);
-    k1_solar_job *solar;
+    k1_settings_job *settings;
     ULONGLONG started = GetTickCount64();
     Startup limit = {};
     ComPtr<RateRequest> preferred = {};
@@ -409,7 +409,7 @@ std::string Discovery::identify() {
     B::BluetoothConnectionStatus status;
     check(s.device->get_ConnectionStatus(&status), "Check Bluetooth connection");
     bool connected = status == B::BluetoothConnectionStatus_Connected;
-    if (!connected && ((!s.updating() && !s.solar) || !initial))
+    if (!connected && ((!s.updating() && !s.settings) || !initial))
         throw Failure{"K1 Max is paired but offline. Select this PC's BT slot and wake the keyboard."};
     s.step(K1_SERVICES);
     if (connected && s.updating()) request_rate(s);
@@ -456,7 +456,7 @@ std::string Discovery::identify() {
     bool supported = version == "0.3.0" || version == "0.3.1" || version == K1_BUNDLE_RADIO_VERSION;
     if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio) && !supported)
         throw Failure{"Update requires radio 0.3.0, 0.3.1 or 0.3.2."};
-    if (s.solar && !supported) throw Failure{"Solar settings require radio 0.3.0 or later."};
+    if (s.settings && !supported) throw Failure{"Keyboard settings require radio 0.3.0 or later."};
     if (!test && version != "0.2.9" && !supported)
         throw Failure{"Update both chips over USB for Bluetooth RGB."};
     return version;
@@ -526,7 +526,7 @@ void Discovery::secure_mailbox() {
 
 std::string connect_device(Session &s) {
     if (s.updating()) s.limit = {GetTickCount64()+25000, s.stage};
-    if (s.solar) s.limit = {GetTickCount64()+25000, nullptr};
+    if (s.settings) s.limit = {GetTickCount64()+25000, nullptr};
     Discovery discovery{s, s.identity.empty()};
     s.revision = discover(discovery);
     return s.revision;
@@ -554,19 +554,20 @@ BluetoothResult run(Session &s, bool usb_expected) {
                     [](void *, unsigned ms) { Sleep(ms); },
                     [](void *ctx, int, const char *line) { static_cast<Session *>(ctx)->log(line); },
                     s.observer ? observe : nullptr};
-    if (s.action == BluetoothAction::Solar) {
-        if (!s.solar) throw Failure{"Missing settings request."};
+    if (s.action == BluetoothAction::Solar || s.action == BluetoothAction::Timeouts) {
+        if (!s.settings) throw Failure{"Missing settings request."};
         uint32_t id=0;
         memcpy(&id,nonce,4);
-        const char *error=k1_solar_exchange(&io,id,s.solar);
+        const bool timers=s.action==BluetoothAction::Timeouts;
+        const char *error=timers ? k1_timeout_exchange(&io,id,s.settings) : k1_solar_exchange(&io,id,s.settings);
         if (error) throw Failure{error};
         BluetoothResult result;
         result.ble_ok=true;
-        result.message=s.solar->action==SOLAR_ERASE ? "Cleared and verified on the keyboard." :
-                       s.solar->action==SOLAR_WRITE ? "Saved and verified on the keyboard." :
-                       s.solar->invalid ? "Invalid record. Clear it before saving." :
-                       solar_empty(&s.solar->value) ? "No solar settings saved yet." : "Read from the keyboard.";
-        result.solar=*s.solar;
+        result.message=s.settings->action==SOLAR_ERASE ? "Cleared and verified on the keyboard." :
+                       (s.settings->action==SOLAR_WRITE || s.settings->action==TIMEOUT_WRITE) ? "Saved and verified on the keyboard." :
+                       s.settings->invalid ? "Invalid record. Clear it before saving." :
+                       solar_empty(&s.settings->value) ? "No solar settings saved yet." : "Read from the keyboard.";
+        result.settings=*s.settings;
         return result;
     }
     if (s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio || s.action == BluetoothAction::Stage) {
@@ -630,13 +631,13 @@ void close_ble_ui() {
 }
 
 BluetoothResult run_bluetooth(HWND window, BluetoothAction action, const k1_hid_io &io, bool usb_expected, k1_bridge *observer,
-                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash, k1_solar_job *solar) {
+                               const std::string &usb_radio, const k1_stage_job *stage, bool (*activate)(void *), const uint8_t *factory_hash, k1_settings_job *settings) {
     BluetoothResult result;
     HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(hr)) return {false, usb_expected, false, "Cannot initialize Windows Bluetooth"};
     try {
         OwnerKey owner;
-        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, factory_hash, false, {}, activate, solar};
+        Session session{io, action, observer, usb_radio, stage, {}, {}, {}, window, {}, &owner, factory_hash, false, {}, activate, settings};
         result = run(session, usb_expected);
     } catch (const Failure &e) {
         result.message = e.message;

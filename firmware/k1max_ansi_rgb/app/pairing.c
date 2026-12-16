@@ -4,6 +4,7 @@
 #include "keychron_common.h"
 #include "keychron_wireless_common.h"
 #include "pairing_state.h"
+#include "timeouts.h"
 #include "lighting.h"
 #include "lkbt51.h"
 #include "wireless.h"
@@ -31,7 +32,10 @@ void wireless_enter_connected_kb(uint8_t host) {
     resume_radio = false;
 }
 
-_Static_assert(K1_RADIO_IDLE_WIRE_VALUE <= UINT16_MAX, "Radio timeout units must fit the 16-bit field");
+enum { UNITS_PER_MINUTE = 60 / K1_RADIO_IDLE_UNIT_SECONDS };
+_Static_assert(BT_MINUTES_MAX * UNITS_PER_MINUTE <= UINT16_MAX, "Radio timeout overflow");
+_Static_assert(BT_MINUTES_DEFAULT * 60 == K1_CONNECTION_SECONDS &&
+               RGB_SECONDS_DEFAULT * 1000 == K1_CONNECTED_RGB_IDLE_MS, "Timeout defaults differ");
 _Static_assert(K1_CONNECTION_SECONDS % K1_RADIO_IDLE_UNIT_SECONDS == 0, "Radio timeout must use whole units");
 
 bool process_record_keychron_wireless(uint16_t keycode, keyrecord_t *record) {
@@ -49,12 +53,10 @@ bool process_record_keychron_wireless(uint16_t keycode, keyrecord_t *record) {
     return true;
 }
 
-void lkbt51_param_init(void) {
-    lkbt51_set_local_name(PRODUCT);
-    wait_ms(3);
+static void configure_radio(unsigned minutes) {
     module_param_t param = {
         .event_mode = 0x02,
-        .connected_idle_timeout = K1_RADIO_IDLE_WIRE_VALUE,
+        .connected_idle_timeout = minutes * UNITS_PER_MINUTE,
         .rsvd1 = K1_RADIO_IDLE_MARKER_1,
         .rsvd2 = K1_RADIO_IDLE_MARKER_2,
         .pairing_timeout = K1_PAIRING_SECONDS,
@@ -66,6 +68,22 @@ void lkbt51_param_init(void) {
         .product_id = PRODUCT_ID,
     };
     lkbt51_set_param(&param);
+}
+
+void lkbt51_param_init(void) {
+    lkbt51_set_local_name(PRODUCT);
+    wait_ms(3);
+    solar_record timers;
+    timeout_load(&timers);
+    configure_radio(timeout_minutes(&timers));
+}
+
+// Called only on a connected Bluetooth save. Do not reconnect, reissue the
+// name, restart the RGB input clock or wake a dark backlight.
+void k1_apply_timeouts(const solar_record *before,const solar_record *after) {
+    if (timeout_minutes(before)!=timeout_minutes(after)) configure_radio(timeout_minutes(after));
+    if (timeout_seconds(before)!=timeout_seconds(after))
+        rgb_matrix_disable_timeout_set(timeout_seconds(after)*1000UL);
 }
 
 static void resume_after_update(void) {

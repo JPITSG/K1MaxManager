@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "quantum.h"
+#include "timeouts.h"
+static unsigned seconds=RGB_SECONDS_DEFAULT;
+bool timeout_load(solar_record *out) { *out=timeout_record(30,seconds); return true; }
 #include "indicator.h"
 #include "transport.h"
 #include "lighting.h"
@@ -152,16 +155,17 @@ static void overlay_test(void) {
 static void sleep_test(void) {
     const uint8_t hosts[] = {1,2,3,24};
     for (unsigned i = 0; i < ARRAY_SIZE(hosts); ++i) {
+        seconds = (unsigned[]){60,1,3600,17}[i];
         host = hosts[i];
         transport = host == 24 ? TRANSPORT_P2P4 : TRANSPORT_BLUETOOTH;
         indicator_set(WT_RECONNECTING,host);
         indicator_set(WT_CONNECTED,host);
-        assert(timeout == CONNECTED_BACKLIGHT_DISABLE_TIMEOUT * 1000UL);
+        assert(timeout == seconds * 1000UL);
         assert(!timeout_resets); // Link events must never count as keyboard input.
         indicator_init(); // Returning from USB to the same host must restore the timeout.
         timeout = RGB_MATRIX_TIMEOUT_INFINITE;
         indicator_set(WT_CONNECTED,host);
-        assert(timeout == CONNECTED_BACKLIGHT_DISABLE_TIMEOUT * 1000UL && !timeout_resets);
+        assert(timeout == seconds * 1000UL && !timeout_resets);
         indicator_stop(); // Simulate an expired connection indication.
         assert(!indicator_is_running());
         unsigned before = timeout_resets;
@@ -173,7 +177,7 @@ static void sleep_test(void) {
         assert(timeout == 1000 && timeout_resets == before);
         indicator_set(WT_CONNECTED,host);
         assert(indicator_is_running()); // Same host must show a fresh connection indication.
-        assert(timeout == CONNECTED_BACKLIGHT_DISABLE_TIMEOUT * 1000UL);
+        assert(timeout == seconds * 1000UL);
         indicator_set(WT_DISCONNECTED,0); // Hostless disconnect from connected is also safe.
         assert(timeout == 1000 && !indicator_is_running());
         assert(pins[A8] && pins[C9]);

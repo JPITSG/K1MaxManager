@@ -8,7 +8,7 @@ Baseline: the supplied Keychron QMK `wls_2025q1` checkout at `dc3202d`, includin
 | Mac/Windows hardware switch and four layers | Board lifecycle and `keymaps/default/keymap.c` |
 | USB, three Bluetooth hosts, 2.4 GHz receiver | Retained LKBT51/USB transport; pairing moved to `app/pairing.c` |
 | Tap host to reconnect; hold 2 seconds to pair | Fixed host selection, release handling, timer wrap, and transport-change cancellation |
-| Connected radio retention | 86,400 seconds with the patched radio, 43,200 on analyzed stock 0.2.2; supplied source was set to 64,800 seconds |
+| Connected radio retention | Configurable in [Timeouts](windows-updater.md#idle-timeouts). The default is 86,400 seconds with the patched radio, 43,200 on stock 0.2.2 |
 | NKRO/6KRO, adaptive wireless protocol, PIN entry | Retained QMK/Keychron report paths |
 | Consumer/system/media, mouse keys, macOS helpers | Retained common handlers and HID drivers |
 | Buffered wireless reports/macros | Original 256-entry capacity and retry policy retained; O(1) reset, pending-report sleep guard |
@@ -32,13 +32,13 @@ With RGB disabled, Fn hints leave the inactive brightness, `UG_NEXT`/`UG_PREV`, 
 
 ## Power/behavior changes
 
-On keyboard 0.1.1, wireless RGB waits for a physical keypress after startup, a switch to wireless, Bluetooth enable or an idle timeout. A held key's release cannot start the backlight. Once lit, each press and release restarts the 60-second connected idle timer. Repeating **RGB on**, checking the schedule or reconnecting without typing leaves a dark backlight dark. **RGB off** disables the base effect and clears it on the next render, even while typing. The physical lighting toggle still works immediately.
+Since keyboard 0.1.1, wireless RGB waits for a physical keypress after startup, a switch to wireless, Bluetooth enable or an idle timeout. A held key's release cannot start the backlight. Once lit, each press and release restarts the connected idle timer. It defaults to 60 seconds. From 0.1.2, [Timeouts](windows-updater.md#idle-timeouts) can change it independently of the radio. Repeating **RGB on**, checking the schedule or reconnecting without typing leaves a dark backlight dark. **RGB off** disables the base effect and clears it on the next render, even while typing. The physical lighting toggle still works immediately.
 
 The ordinary disconnected timeout is 20 seconds. Connection loss and suspend select a short 1-second timeout. All three timeouts count from the last input. USB RGB has no ordinary idle timeout. Host suspend still turns it off. Fn/Caps overlays when RGB is off expire after 30 seconds of input inactivity. A held key still prevents MCU STOP.
 
 On battery power, the RGB frame interval is 33 ms instead of 16 ms. Static frames are not retransmitted when their final PWM bytes are unchanged. SPI failures leave data dirty so it can be retried. These changes reduce lighting/CPU/SPI work; they do not establish a measured battery-life percentage.
 
-The reference's optional keepalive code was disabled. The port requests 24 hours through the [marked two-second radio extension](radio-timeout.md), retaining 12 hours on unmodified 0.2.2. Shorter MCU STOP/RGB timeouts do not shorten that radio setting. Host policy, interference, battery protection, or radio-module firmware can still disconnect a link; the MCU cannot guarantee host behavior.
+The reference's optional keepalive code was disabled. By default the port requests 24 hours through the [marked two-second radio extension](radio-timeout.md), retaining 12 hours on unmodified 0.2.2. Shorter MCU STOP/RGB timeouts do not shorten that radio setting. Host policy, interference, battery protection, or radio-module firmware can still disconnect a link; the MCU cannot guarantee host behavior.
 
 ## Scope boundary
 

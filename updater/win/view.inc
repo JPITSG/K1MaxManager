@@ -330,6 +330,7 @@ Message link_message() {
             return {app.stage_receiving ? L"Transferring over Bluetooth. Keep this BT slot selected."
                                         : L"Preparing the update. Keep this BT slot selected.", Tone::Info};
         if (app.close_after_ble) return {L"Finishing the Bluetooth request before closing…", Tone::Info};
+        if (app.action == BluetoothAction::Timeouts) return {L"Accessing idle timeouts over Bluetooth…", Tone::Info};
         if (app.action == BluetoothAction::Solar) return {L"Accessing solar settings over Bluetooth…", Tone::Info};
         if (app.action == BluetoothAction::Test) return {L"Testing the link… Keep the keyboard connected.", Tone::Info};
     } else if (flashing() || app.dfu.count) {
@@ -372,7 +373,9 @@ Layout compute_layout(HDC dc) {
     }
     x = l.rescan.left - S(12);
     l.solar = {x - button_width(dc, L"Solar settings"), S(7), x, S(37)};
-    const int link_right = l.solar.left - S(18);
+    x = l.solar.left - S(4);
+    l.timeouts = {x - button_width(dc, L"Timeouts"), S(7), x, S(37)};
+    const int link_right = l.timeouts.left - S(18);
     l.connection = {link_right - S(14) - text_width(dc, f.small, connection_status().text), 0, link_right, bar};
 
     const int left = S(20), right = width - S(20);
@@ -442,7 +445,7 @@ void place(HWND child, const RECT &r) {
 void place_children() {
     const Layout &l = app.layout;
     const std::pair<HWND, const RECT &> children[] = {
-        {app.solar_button, l.solar}, {app.rescan, l.rescan}, {app.help, l.help}, {app.theme_button, l.theme},
+        {app.timeout_button, l.timeouts}, {app.solar_button, l.solar}, {app.rescan, l.rescan}, {app.help, l.help}, {app.theme_button, l.theme},
         {app.flash_kb, l.flash_kb}, {app.install, l.install}, {app.flash_radio, l.flash_radio}, {app.radio_bt, l.radio_bt},
         {app.svc_manage, l.manage}, {app.svc_primary, l.service}, {app.keep, l.keep}, {app.rgb_off, l.rgb_off},
         {app.rgb_on, l.rgb_on}, {app.ble, l.test}, {app.stage_button, l.stage}, {app.copy_log, l.copy},
@@ -704,6 +707,7 @@ struct ButtonStyle {
 
 ButtonStyle button_style(UINT id, const std::wstring &label) {
     switch (id) {
+        case ID_TIMEOUTS: return {Look::Ghost, Icon::Clock};
         case ID_SOLAR: return {Look::Ghost, Icon::Sunset};
         case ID_RESCAN: return {Look::Glyph, Icon::RefreshCw};
         case ID_HELP: return {Look::Glyph, Icon::CircleQuestionMark};
@@ -730,9 +734,10 @@ ButtonStyle button_style(UINT id, const std::wstring &label) {
         case ID_COPY_LOG: return {Look::Ghost, label == L"Copied" ? Icon::Check : Icon::Copy};
         case ID_CONFIRM: return {Look::Primary, Icon::Check, false};
         case IDCANCEL: return {Look::Button, Icon::X, false};
-        case ID_SOLAR_READ: return {Look::Button, Icon::RefreshCw};
+        case ID_SETTINGS_READ: return {Look::Button, Icon::RefreshCw};
+        case ID_DEFAULTS: return {Look::Button, Icon::RotateCw};
         case ID_SOLAR_CLEAR: return {Look::Button, Icon::Trash2, label != L"Cancel"};
-        case ID_SOLAR_SAVE: return {Look::Primary, label == L"Confirm clear" ? Icon::Trash2 : Icon::Upload};
+        case ID_SETTINGS_SAVE: return {Look::Primary, label == L"Confirm clear" ? Icon::Trash2 : Icon::Upload};
     }
     if (id >= ID_SVC_FIRST && id <= ID_SVC_LAST) {
         switch ((lighting::Action)(id - ID_SVC_FIRST)) {
@@ -762,8 +767,9 @@ COLORREF button_surface(UINT id) {
         case ID_KEEP:
         case IDCANCEL:
         case ID_CONFIRM:
-        case ID_SOLAR_READ:
-        case ID_SOLAR_SAVE:
+        case ID_SETTINGS_READ:
+        case ID_SETTINGS_SAVE:
+        case ID_DEFAULTS:
         case ID_SOLAR_CLEAR: return p.sub;
         case ID_BANNER: return p.warn_bg;
         default: return p.bg;

@@ -29,7 +29,7 @@ using namespace ui;
 namespace {
 
 enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS, WM_APP_RESTART, WM_SERVICE_REPORT, WM_PROBE_DEFERRED };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_THEME, ID_BANNER, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG, ID_SERVICE, ID_MANAGE, ID_SOLAR, ID_SOLAR_READ, ID_SOLAR_SAVE, ID_SOLAR_CLEAR, ID_SVC_FIRST=400, ID_SVC_LAST=409 };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_THEME, ID_BANNER, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG, ID_SERVICE, ID_MANAGE, ID_SOLAR, ID_TIMEOUTS, ID_SETTINGS_READ, ID_SETTINGS_SAVE, ID_SOLAR_CLEAR, ID_DEFAULTS, ID_SVC_FIRST=400, ID_SVC_LAST=409 };
 enum { TIMER_SCAN = 1, TIMER_COPY };
 enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE, JOB_SERVICE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
@@ -193,6 +193,7 @@ enum class Radio { Unknown, Reading, Known, Failed };
 
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
+    HWND timeout_button = nullptr, timeout_dialog = nullptr;
     HWND solar_button = nullptr, solar_dialog = nullptr, service_dialog = nullptr;
     HWND copy_log = nullptr, svc_primary = nullptr, svc_manage = nullptr;
     HWND theme_button = nullptr, banner_button = nullptr, tooltips = nullptr;
@@ -326,6 +327,7 @@ void refresh() {
         EnableWindow(app.flash_radio, radio_flash_ready());
         EnableWindow(app.keep, !busy());
         EnableWindow(app.solar_button, bluetooth_ready());
+        EnableWindow(app.timeout_button, bluetooth_ready());
         EnableWindow(app.rescan, !flashing() && app.job != JOB_BLE && app.job != JOB_SERVICE);
         const lighting::Action action = service_ui::primary();
         const bool available = !busy() && (service_ui::installed() || app.service.status == lighting::Status::Absent);
@@ -504,7 +506,7 @@ struct Worker {
     bool read_radio = false, keep_settings = true, setup = false;
     BluetoothAction action = BluetoothAction::Test;
     std::string usb_radio;
-    k1_solar_job solar{};
+    k1_settings_job settings{};
     HidPort hid;
     DfuPort dfu;
 };
@@ -553,7 +555,7 @@ void stage_progress(void *ctx, uint32_t done, uint32_t total) {
 
 // A settings notification contains an operation only. The service must
 // independently pull the keyboard record before it can report a match.
-void notify_service(const k1_solar_job &job,bool verified) {
+void notify_service(const k1_settings_job &job,bool verified) {
     using namespace lighting;
     Command command=Command::Probe;
     if (job.action==SOLAR_FETCH) {
@@ -615,16 +617,17 @@ DWORD WINAPI worker_main(void *param) {
         }
         auto *result = new BluetoothResult(run_bluetooth(w->window, w->action, hid_io, usb, observer, w->usb_radio,
                                                          &stage, begin_activation, app.bundle.keyboard + 0x3F18,
-                                                         w->action==BluetoothAction::Solar ? &w->solar : nullptr));
+                                                         (w->action==BluetoothAction::Solar || w->action==BluetoothAction::Timeouts) ? &w->settings : nullptr));
         w->hid.close();
         const char *label = w->action == BluetoothAction::Test ? "Link test: " :
+                            w->action == BluetoothAction::Timeouts ? "Idle timeouts: " :
                             w->action == BluetoothAction::Solar ? "Solar settings: " :
                             w->action == BluetoothAction::Stage ? "Stage test: " :
                             w->action == BluetoothAction::Radio ? "Wireless radio: " :
                             w->action == BluetoothAction::Install ? "Wireless update: " : "RGB: ";
         logger.write(K1_LOG_INFO, label + result->message);
         lease.release();
-        if (w->action==BluetoothAction::Solar) notify_service(w->solar,result->ble_ok);
+        if (w->action==BluetoothAction::Solar) notify_service(w->settings,result->ble_ok);
         else if (result->ble_ok && (w->action==BluetoothAction::Install || w->action==BluetoothAction::Radio))
             lighting::inspect(lighting::Command::Probe);
         else if (result->ble_ok && (w->action==BluetoothAction::On || w->action==BluetoothAction::Off)) {
@@ -692,14 +695,14 @@ DWORD WINAPI worker_main(void *param) {
         }
         if (!PostMessageW(w->window, WM_APP_DONE, 0, (LPARAM)result)) delete result;
     }
-    SecureZeroMemory(&w->solar,sizeof(w->solar));
+    SecureZeroMemory(&w->settings,sizeof(w->settings));
     delete w;
     return 0;
 }
 
-void start_job(Job job, bool read_radio = false, const k1_solar_job *solar = nullptr) {
+void start_job(Job job, bool read_radio = false, const k1_settings_job *settings = nullptr) {
     auto *w = new Worker();
-    if (solar) w->solar=*solar;
+    if (settings) w->settings=*settings;
     w->job = job;
     w->window = app.window;
     w->path = app.kb.raw_path;
@@ -845,7 +848,7 @@ void on_progress(int stage, uint32_t done, uint32_t total) {
 
 #include "dialogs.inc"
 #include "service_ui.inc"
-#include "solar_ui.inc"
+#include "settings_ui.inc"
 
 // Where a Bluetooth operation's messages belong.
 NoteFor note_target(BluetoothAction action) {
@@ -1015,6 +1018,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.window = hwnd;
             fit_window(hwnd, window_dpi(hwnd));
             create_fonts();
+            app.timeout_button = make_button(hwnd, ID_TIMEOUTS, L"Timeouts");
             app.solar_button = make_button(hwnd, ID_SOLAR, L"Solar settings");
             app.rescan = make_button(hwnd, ID_RESCAN, L"Rescan");
             app.help = make_button(hwnd, ID_HELP, L"Help");
@@ -1189,12 +1193,15 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_APP_BLE_DONE: {
             auto *result = reinterpret_cast<BluetoothResult *>(lp);
-            if (app.action==BluetoothAction::Solar && app.solar_dialog) {
+            if (app.action==BluetoothAction::Timeouts && app.timeout_dialog) {
+                app.job=JOB_NONE;
+                SendMessageW(app.timeout_dialog,settings_ui::finished,0,(LPARAM)result);
+            } else if (app.action==BluetoothAction::Solar && app.solar_dialog) {
                 app.job=JOB_NONE;
                 app.service.forget_details();
                 app.service_poll=0;
-                SendMessageW(app.solar_dialog,solar_ui::finished,0,(LPARAM)result);
-                SecureZeroMemory(&result->solar,sizeof(result->solar));
+                SendMessageW(app.solar_dialog,settings_ui::finished,0,(LPARAM)result);
+                SecureZeroMemory(&result->settings,sizeof(result->settings));
             } else if (staging()) {
                 app.stage_note = widen(result->message);
                 app.note_for = note_target(app.action);
@@ -1232,7 +1239,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (HIWORD(wp) != BN_CLICKED) return 0;
             const UINT id = LOWORD(wp) == ID_BANNER ? app.banner.command : LOWORD(wp);
             switch (id) {
-                case ID_SOLAR: solar_ui::show(); break;
+                case ID_TIMEOUTS: settings_ui::show(true); break;
+                case ID_SOLAR: settings_ui::show(false); break;
                 case ID_SERVICE: service_ui::perform(service_ui::primary()); break;
                 case ID_MANAGE: service_ui::manage(); break;
                 case ID_COPY_LOG:

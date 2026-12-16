@@ -62,7 +62,7 @@ static const char *fetch(const k1_ble_io *io,uint32_t nonce,solar_record *out,bo
     return failure(status,false);
 }
 
-const char *k1_solar_exchange(const k1_ble_io *io,uint32_t nonce,k1_solar_job *job) {
+const char *k1_solar_exchange(const k1_ble_io *io,uint32_t nonce,k1_settings_job *job) {
     if (job->action!=SOLAR_FETCH && job->action!=SOLAR_WRITE && job->action!=SOLAR_ERASE)
         return "Invalid settings operation.";
     if (job->action==SOLAR_WRITE && !solar_valid(&job->value)) return "Invalid settings.";

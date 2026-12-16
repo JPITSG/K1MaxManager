@@ -81,10 +81,10 @@ class FirmwareTests(unittest.TestCase):
             header = header.replace('#include "util.h"', '#define PACKED __attribute__((packed))')
             (Path(tmp)/"eeconfig.h").write_text(header)
             self.compile_run([ROOT/"tests/solar.c", APP/"solar.c", APP.parent/"runtime/solar_store.c",
-                              core/"k1_solar.c", wl/"wear_leveling.c", fnv/"hash_64a.c"],
+                              core/"k1_solar.c", core/"k1_timeouts.c", wl/"wear_leveling.c", fnv/"hash_64a.c"],
                              [Path(tmp), core, APP, wl, fnv, qmk/"platforms"],
                              ["-DEEPROM_WEAR_LEVELING","-DBACKING_STORE_WRITE_SIZE=4", "-DWEAR_LEVELING_BACKING_SIZE=4096",
-                              "-DWEAR_LEVELING_LOGICAL_SIZE=2048"])
+                              "-DWEAR_LEVELING_LOGICAL_SIZE=2048"], scenarios=((), ("failure",)))
 
     def test_staging(self):
         import sys

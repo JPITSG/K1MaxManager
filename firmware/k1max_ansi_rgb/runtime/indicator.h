@@ -44,11 +44,6 @@
 #    define DISCONNECTED_BACKLIGHT_DISABLE_TIMEOUT 40
 #endif
 
-/* Uint: Second, the timer restarts on key activities. */
-#ifndef CONNECTED_BACKLIGHT_DISABLE_TIMEOUT
-#    define CONNECTED_BACKLIGHT_DISABLE_TIMEOUT 600
-#endif
-
 /* Uint: ms */
 #ifndef LOW_BAT_LED_BLINK_PERIOD
 #    define LOW_BAT_LED_BLINK_PERIOD 1000

@@ -94,8 +94,11 @@ class ArmResetTests(unittest.TestCase):
             # Run the real secondary app's confirmation function at the
             # boundary where the main loop has completed its startup interval.
             symbols = subprocess.check_output(['nm', ROOT/'build/boot/alternate.elf'], text=True)
-            func = next(int(line.split()[0],16) for line in symbols.splitlines()
-                        if line.endswith(' k1_confirm_startup'))
+            # GCC may give this static function a private name when LTO
+            # partitions the application. Require exactly one text symbol.
+            entries = re.findall(r'^([0-9a-fA-F]+) [tT] k1_confirm_startup(?:\.lto_priv\.\d+)?$', symbols, re.M)
+            self.assertEqual(len(entries), 1)
+            func = int(entries[0], 16)
             keys.clear()
             writes.clear()
             def system_reset(cpu, access, addr, size, value, ctx):

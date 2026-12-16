@@ -27,9 +27,19 @@ bool rf_program(unsigned offset,const uint8_t *data,unsigned length) {
 // Standalone SPI tests omit pairing.c. Boot tests link its real callback.
 __attribute__((weak)) void k1_radio_update_ended(void) {}
 
-#include "solar.h"
+#include "timeouts.h"
 bool solar_load(solar_record *out) { *out=(solar_record){{0}};return true; }
 bool solar_store(const solar_record *value) { (void)value;assert(false);return false; }
 __attribute__((weak)) uint8_t solar_rgb(bool on,bool fresh) {
     (void)on;(void)fresh;assert(false);return SOLAR_REFUSED;
 }
+
+bool timeout_load(solar_record *value) {
+    *value=timeout_record(BT_MINUTES_DEFAULT,RGB_SECONDS_DEFAULT);
+    return true;
+}
+bool timeout_store(const solar_record *value) { (void)value;assert(false);return false; }
+__attribute__((weak)) void k1_apply_timeouts(const solar_record *before,const solar_record *after) {
+    (void)before;(void)after;assert(false);
+}
+__attribute__((weak)) void rgb_matrix_disable_timeout_set(uint32_t value) { (void)value;assert(false); }

@@ -23,6 +23,7 @@
 #include "config.h"
 #include "rtc_timer.h"
 #include "time_math.h"
+#include "timeouts.h"
 #include "keychron_common.h"
 #include "usb_main.h"
 #ifdef FACTORY_TEST_ENABLE
@@ -433,7 +434,10 @@ void indicator_set(wt_state_t state, uint8_t host_index) {
                 indicator_timer_cb((void *)&indicator_config.type);
             }
 #if defined(LED_MATRIX_ENABLE) || defined(RGB_MATRIX_ENABLE)
-            indicator_set_backlit_timeout(DECIDE_TIME(CONNECTED_BACKLIGHT_DISABLE_TIMEOUT * 1000, indicator_config.duration));
+            // The connection overlay has its own clock, even for a shorter base effect.
+            solar_record timers;
+            timeout_load(&timers);
+            indicator_set_backlit_timeout(timeout_seconds(&timers)*1000UL);
 #endif
             break;
 

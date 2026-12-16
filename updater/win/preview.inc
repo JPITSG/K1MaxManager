@@ -266,12 +266,12 @@ void preview_state(const std::wstring &command_line) {
     refresh();
 }
 
-// --open=solar|service|help|flash|confirm shows that dialog, for screenshots.
+// --open=timeouts|solar|service|help|flash|confirm shows that dialog, for screenshots.
 void preview_open(const std::wstring &command_line) {
     const size_t at = command_line.find(L"--open=");
     if (at == std::wstring::npos) return;
     const std::wstring name = command_line.substr(at + 7, command_line.find(L' ', at + 7) - at - 7);
-    const UINT id = name == L"solar" ? ID_SOLAR : name == L"service" ? ID_MANAGE : name == L"help" ? ID_HELP :
+    const UINT id = name == L"timeouts" ? ID_TIMEOUTS : name == L"solar" ? ID_SOLAR : name == L"service" ? ID_MANAGE : name == L"help" ? ID_HELP :
                     name == L"flash" ? ID_FLASH_KB : name == L"confirm" ? ID_SERVICE : 0;
     if (id) PostMessageW(app.window, WM_COMMAND, id, 0);
 }
@@ -360,10 +360,44 @@ bool check_dialog() {
     return passed;
 }
 
+// Exercise the timeout editor with the actual Win32 edits and buttons. A timeout
+// save must not feed its record to the running service's solar cache.
+bool check_timeouts() {
+    if (!bluetooth_ready()) return true;
+    static bool passed;
+    passed=false;
+    const auto solar=app.service.cache.value;
+    const UINT_PTR timer=SetTimer(nullptr,0,50,[](HWND,UINT,UINT_PTR,DWORD) {
+        HWND dialog=app.timeout_dialog;
+        if (!dialog) return;
+        auto get=[&](int i) { return window_text(GetDlgItem(dialog,settings_ui::field+i)); };
+        auto set=[&](int i,const wchar_t *s) { SetDlgItemTextW(dialog,settings_ui::field+i,s); };
+        auto click=[&](int id) { SendDlgItemMessageW(dialog,id,BM_CLICK,0,0); };
+        auto *e=reinterpret_cast<settings_ui::Editor *>(GetWindowLongPtrW(dialog,DWLP_USER));
+        if (!e || !e->known) return;
+        bool ok=get(0)==L"24" && get(1)==L"0" && get(2)==L"60";
+        set(2,L"0");
+        click(ID_SETTINGS_SAVE);
+        ok=ok && e->tone==Tone::Error && timeout_seconds(&e->saved)==60;
+        set(0,L"2"); set(1,L"35"); set(2,L"7");
+        click(ID_SETTINGS_SAVE);
+        ok=ok && e->tone==Tone::Success && timeout_minutes(&e->saved)==155 && timeout_seconds(&e->saved)==7;
+        click(ID_DEFAULTS);
+        ok=ok && get(0)==L"24" && get(1)==L"0" && get(2)==L"60";
+        click(ID_SETTINGS_READ);
+        passed=ok && get(0)==L"2" && get(1)==L"35" && get(2)==L"7";
+        EndDialog(dialog,IDCANCEL);
+    });
+    if (!timer) return false;
+    SendMessageW(app.timeout_button,BM_CLICK,0,0);
+    KillTimer(nullptr,timer);
+    return passed && !app.timeout_dialog && !memcmp(&solar,&app.service.cache.value,sizeof(solar));
+}
+
 // Exercise the real child buttons and live UI state without opening devices or
 // saving a preference. Run the preview with --check and any --state.
 bool check_preview() {
-    if (!check_layout() || !check_caption() || !check_dialog()) return false;
+    if (!check_layout() || !check_caption() || !check_dialog() || !check_timeouts()) return false;
     // A larger window stretches the table and log to its edges.
     RECT window;
     GetWindowRect(app.window, &window);
@@ -397,7 +431,7 @@ bool check_preview() {
         if (app.dark_mode_on != dark_mode || app.job != job || app.permille != position || app.status != status ||
             app.status_tone != tone || GetWindowTextLengthW(app.log) != lines || !check_layout()) return false;
         if (job == JOB_RADIO && app.rows[0].note.find(L"Unplug") != std::wstring::npos) return false;
-        for (HWND button : {app.ble, app.rgb_on, app.rgb_off, app.solar_button})
+        for (HWND button : {app.ble, app.rgb_on, app.rgb_off, app.solar_button, app.timeout_button})
             if (!!IsWindowEnabled(button) != (!busy() && !app.dfu.count && app.kb.count <= 1)) return false;
         if (!!IsWindowEnabled(app.stage_button) != ((staging() && app.action==BluetoothAction::Stage) || bluetooth_ready())) return false;
         if (!!IsWindowEnabled(app.radio_bt) != ((radio_installing() && !app.pause_stage) || bluetooth_ready())) return false;

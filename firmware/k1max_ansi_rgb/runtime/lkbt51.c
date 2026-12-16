@@ -20,7 +20,7 @@
 #include "transport.h"
 #include "lighting.h"
 #include "radio_install.h"
-#include "solar.h"
+#include "timeouts.h"
 #include "lpm.h"
 #include "wireless.h"
 #include "wireless_event_type.h"
@@ -948,11 +948,14 @@ static void bluetooth_request(const uint8_t *data, uint8_t len) {
     if (data[1] == LKBT51_CMD_STAGE) {
         if (len != 23 || ota_restarting()) return;
         uint16_t index = stage_index(data+3);
-        if (solar_index(index)) {
+        if (solar_index(index) || timeout_index(index)) {
             ota_device dev=ota_board();
             bool writable=dev.slot && (!dev.alternate || dev.slot[K1_CONFIRM]==0) &&
                           !rf_busy() && !battery_is_empty() && !battery_is_critical_low();
             if (!solar_receive(data+3,result+1,timer_read32(),writable)) return;
+            // Keep a deferred SET_CONFIG ahead of the reply. The sender
+            // retries the same save after the control queue drains.
+            if (control_count) return;
         } else if (ota_index(index)) {
             if (index == OTA_BEGIN || index == RF_BEGIN) {
                 solar_disconnect();

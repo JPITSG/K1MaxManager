@@ -8,7 +8,7 @@
 #include "transport.h"
 #include "lighting.h"
 #include "stage.h"
-#include "solar.h"
+#include "timeouts.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -551,13 +551,13 @@ static void stage_request_test(void) {
     assert(sends==before+1);
 }
 
-static void solar_request_test(void) {
+static void settings_request_test(unsigned index) {
     unsigned before=sends, old_hid=hid_sends, resets=radio_resets;
     memset(received,0,sizeof(received));
     received[4]=0xAA;
     received[5]=0x80;
     uint8_t p[31]={0xAA,0x57,26,0xE5,3,0xA2,0,0x4E,0,0xD3,1,0,0,1,2,3,4};
-    stage_set_index(p+9,SOLAR_READ);
+    stage_set_index(p+9,index);
     memcpy(p+17,"K1S1",4);
     unsigned sum=0;
     for (unsigned i=5;i<29;++i) sum+=p[i];
@@ -565,7 +565,8 @@ static void solar_request_test(void) {
     p[30]=(uint8_t)(sum>>8);
     memcpy(received+14,p,sizeof(p));
     input=false; lkbt51_task();
-    assert(sends==before+1 && sent[9]==0x4E && sent[10]==STAGE_ACK && sent[11]==SOLAR_EMPTY);
+    assert(sends==before+1 && sent[9]==0x4E && sent[10]==STAGE_ACK && sent[11]==(index==SOLAR_READ ? SOLAR_EMPTY : SOLAR_WORD));
+    if (index==TIMEOUT_READ) assert(stage_index(sent+10)==BT_MINUTES_DEFAULT);
     assert(!memcmp(sent+14,p+13,4) && old_hid==hid_sends && resets==radio_resets);
     received[5]=2;
     input=false; lkbt51_task(); // Cached data behind an unrelated status.
@@ -584,7 +585,7 @@ static void remote_rgb_test(void) {
     test_transport=TRANSPORT_BLUETOOTH;
     test_state=WT_PARING; rgb_command(1,0x80,false);
     test_state=WT_CONNECTED;
-    stage_request_test(); solar_request_test(); before=sends;
+    stage_request_test(); settings_request_test(SOLAR_READ); settings_request_test(TIMEOUT_READ); before=sends;
     rgb_command(1,2,false); // cached frame behind an LED notification
     rgb_command(1,0x80,true);
     rgb_command(2,0x80,false);

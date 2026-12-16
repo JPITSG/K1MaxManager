@@ -60,6 +60,7 @@ void rgb_matrix_set_color(uint8_t i,uint8_t r,uint8_t g,uint8_t b);
 void rgb_matrix_set_color_all(uint8_t r,uint8_t g,uint8_t b);
 bool rgb_matrix_get_suspend_state(void);
 bool rgb_matrix_timeouted(void);
+void rgb_matrix_disable_timeout_set(uint32_t value);
 rgb_t hsv_to_rgb(hsv_t hsv);
 led_t host_keyboard_led_state(void);
 transport_t get_transport(void);

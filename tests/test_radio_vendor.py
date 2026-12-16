@@ -268,6 +268,20 @@ class VendorRadioTests(unittest.TestCase):
         self.assertEqual(cpu.ram[sleep.UPDATE_STAMP], 1)
         self.assertEqual(cpu.read(0x847F00, 64), 0)
 
+    def test_connected_timeout_change(self):
+        # Exercise the live configuration command on an encrypted connection.
+        for minutes in (1, 7, 1440, 2184):
+            cpu = self.rgb_device()
+            config = b'\x02' + (minutes * 30).to_bytes(2, 'little') + bytes.fromhex(
+                'b4 00 00 05 00 5a 24 48 01 34 34 10 0a 00 00 00 00 00 00')
+            self.rgb_reply(cpu, config, cmd=0x41)
+            self.assertEqual(self.call(cpu, 0xCC3C), minutes * 60)
+            self.assertEqual(cpu.ram[0x84462C], 5)
+            self.assertEqual(cpu.ram[sleep.PHASE], 2)
+            reply = bytes.fromhex('d4 b6 00 00 01 02 03 04')
+            self.rgb_reply(cpu, reply, cmd=0x4E)
+            self.assertEqual(self.rgb_att(cpu, 10), bytes([11]) + reply)
+
     def test_stage_transport(self):
         cpu = self.rgb_device()
         for packet in (bytes.fromhex('d3 01 ff ff') + bytes(range(16)),
