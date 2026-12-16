@@ -621,7 +621,7 @@ void paint_bluetooth(HDC dc) {
         else if (app.close_after_ble) line = L"Finishing the Bluetooth request before closing…";
         else if (app.action == BluetoothAction::Solar) line = L"Accessing solar settings over Bluetooth…";
         else if (app.action == BluetoothAction::Test) line = L"Testing the link… Keep the keyboard connected.";
-        else line = app.action == BluetoothAction::On ? L"Turning RGB on…" : L"Turning RGB off…";
+        else line = app.action == BluetoothAction::On ? L"Enabling RGB…" : L"Disabling RGB…";
         tone = Tone::Info;
     } else if (flashing() || app.dfu.count) {
         line = L"Available after the keyboard restarts.";

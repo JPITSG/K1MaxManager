@@ -9,7 +9,7 @@
 static uint32_t now;
 static transport_t old;
 static wt_state_t state=WT_CONNECTED;
-static unsigned usb_releases, radio_releases, flushes, timeouts, clears, reinits;
+static unsigned usb_releases, radio_releases, flushes, timeouts, clears, reinits, waits;
 static bool selected;
 static bool flush_success=true;
 static host_driver_t *driver;
@@ -59,16 +59,20 @@ void indicator_init(void) {}
 void lpm_timer_stop(void) {}
 void lpm_timer_reset(void) {}
 void k1_rgb_reinitialize_driver(void) { ++reinits; }
-void rgb_matrix_disable_timeout_set(uint32_t timeout) {}
-void rgb_matrix_disable_time_reset(void) {}
+void k1_rgb_wait_for_key(void) { ++waits; }
+void rgb_matrix_disable_timeout_set(uint32_t timeout) {
+    assert(timeout==(get_transport()==TRANSPORT_USB ? RGB_MATRIX_TIMEOUT_INFINITE : K1_DISCONNECTED_RGB_IDLE_MS));
+}
+void rgb_matrix_disable_time_reset(void) { assert(!"transport change counted as input"); }
 void keychron_log(const char *msg) { if(!strcmp(msg,"transport:release timeout")) ++timeouts; }
 
 static void select(transport_t next) {
     old=get_transport(); usb_releases=radio_releases=flushes=timeouts=clears=0;
-    unsigned before=reinits;
+    unsigned before=reinits, waiting=waits;
     set_transport(next);
     assert(get_transport()==next);
     bool changed=old!=next;
+    assert(waits==waiting+changed);
     assert(reinits==before+(unsigned)(changed && selected));
     if(changed) selected=true;
     assert(clears==(unsigned)(changed && old!=TRANSPORT_NONE));

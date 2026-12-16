@@ -225,7 +225,7 @@ void preview_state(const std::wstring &command_line) {
         else {
             bool ok = state != L"rgbfail";
             app.last_ble = {ok, false, false, !ok ? "No keyboard reply. Wake the keyboard and retry." :
-                             on ? "Keyboard confirmed RGB on." : "Keyboard confirmed RGB off."};
+                             on ? "Keyboard confirmed RGB enabled." : "Keyboard confirmed RGB disabled."};
             append_log(L"21:15:40  RGB: " + widen(app.last_ble.message));
         }
     } else if (state == L"blebusy") {

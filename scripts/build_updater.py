@@ -139,7 +139,7 @@ BEGIN
       VALUE "FileDescription", "K1 Max Manager"
       VALUE "FileVersion", "keyboard {kversion}, radio {rversion}, service {service_version()}"
       VALUE "InternalName", "K1MaxManager"
-      VALUE "LegalCopyright", "GPL-2.0-or-later; radio image derived from Keychron firmware"
+      VALUE "LegalCopyright", "MIT; bundled keyboard firmware GPL-2.0-or-later; radio image derived from Keychron firmware"
       VALUE "OriginalFilename", "{EXE_NAME}"
       VALUE "ProductName", "K1 Max Manager"
       VALUE "ProductVersion", "keyboard {kversion}, radio {rversion}, service {service_version()}"

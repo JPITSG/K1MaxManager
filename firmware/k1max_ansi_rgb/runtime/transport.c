@@ -237,8 +237,10 @@ void transport_changed(void) {
 
 #if defined(RGB_MATRIX_ENABLE) && defined(RGB_MATRIX_TIMEOUT)
 #    if (RGB_MATRIX_TIMEOUT > 0)
-    rgb_matrix_disable_timeout_set(RGB_MATRIX_TIMEOUT_INFINITE);
-    rgb_matrix_disable_time_reset();
+    // The wireless state indication will select the connected timeout.
+    // Until then the link may be silent, so never inherit USB's infinite one.
+    k1_rgb_wait_for_key();
+    rgb_matrix_disable_timeout_set(transport == TRANSPORT_USB ? RGB_MATRIX_TIMEOUT_INFINITE : K1_DISCONNECTED_RGB_IDLE_MS);
 #    endif
 #endif
 #if defined(LED_MATRIX_ENABLE) && defined(LED_MATRIX_TIMEOUT)

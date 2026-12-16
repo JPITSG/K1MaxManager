@@ -18,17 +18,17 @@ Builds before 0.0.1 report the inherited Keychron value 1.0.0, which is shown as
 
 ## Solar settings
 
-The toolbar opens [Solar settings](solar-settings.md) for Bluetooth read, save and clear operations on keyboard 0.0.9 or later. The keyboard stores the three values. Manager checks readback and excludes the coordinates and offset from logs. For [manual overrides and reconnect monitoring](lighting-service.md#upgrade-and-check-reliability), install keyboard 0.1.0 with **Keyboard via BT** and then choose **Update service**. Keep radio 0.3.2. The service reads the keyboard independently and holds the values in memory. The editor previews today’s sunrise, sunset and adjusted switch times. **Manage** shows the live target, next switch, last schedule confirmation, last pull and the last save or clear reported this session.
+The toolbar opens [Solar settings](solar-settings.md) for Bluetooth read, save and clear operations on keyboard 0.0.9 or later. The keyboard stores the three values. Manager checks readback and excludes the coordinates and offset from logs. For [manual overrides and reconnect monitoring](lighting-service.md#upgrade-and-check-reliability), install keyboard 0.1.1 with **Keyboard via BT** and choose **Update service** if your service is older than 0.0.4. Keep radio 0.3.2. The service reads the keyboard independently and holds the values in memory. The editor previews today’s sunrise, sunset and adjusted switch times. **Manage** shows the live target, next switch, last schedule confirmation, last pull and the last save or clear reported this session.
 
 ## Wireless keyboard and radio updates
 
 See [Phase 6 installation and failure handling](wireless-radio.md) before the first update. The two Bluetooth actions use the account enrolled during USB setup. Keep the same PC and BT slot selected. Use at least 60% battery or stable USB power for the radio.
 
-1. With an enrolled keyboard and radio 0.3.0, 0.3.1 or 0.3.2, choose **Keyboard via BT**. Expect several restarts as the keyboard returns to A and installs 0.1.0 in B. Wait for the running version, slot and SHA-256 check.
+1. With an enrolled keyboard and radio 0.3.0, 0.3.1 or 0.3.2, choose **Keyboard via BT**. Expect several restarts as the keyboard returns to A and installs 0.1.1 in B. Wait for the running version, slot and SHA-256 check.
 2. If the radio already reports 0.3.2, stop here. Otherwise run **Stage test** to check delivery of the compressed radio copy without installation.
 3. Choose **Radio via BT**. Keep power on while the radio is offline. Wait for **Radio 0.3.2 verified over Bluetooth.** The app displays the most recent Bluetooth checks when USB is disconnected.
 
-New enrollments use **Set up via USB** to install 0.1.0 directly in Slot A. **Flash keyboard** installs 0.1.0 as wired recovery and replaces enrollment. **Flash radio** is the separate USB radio update.
+New enrollments use **Set up via USB** to install 0.1.1 directly in Slot A. **Flash keyboard** installs 0.1.1 as wired recovery and replaces enrollment. **Flash radio** is the separate USB radio update.
 
 ## Wireless staging test
 
@@ -36,9 +36,9 @@ The Phase 6 test uses the same package and memory layout as the radio installati
 
 ## Bluetooth RGB
 
-For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.1.0** and **radio 0.3.2**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
+For a new installation use the [keyboard instructions](#keyboard-stm32-dfu) first and the [radio instructions](#radio-lkbt51) second. Skip a component if it is already current. The bundled versions are **keyboard 0.1.1** and **radio 0.3.2**. Select the Bluetooth slot paired to this PC. USB can now be unplugged.
 
-Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. Repeating On renews the lighting timeout. Repeating Off leaves the base lighting disabled. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
+Choose **RGB off** or **RGB on** in the Bluetooth row. The acknowledgement comes from the keyboard via Bluetooth. The USB cards can show **USB offline** during normal wireless control. On keyboard 0.1.1, **RGB on** enables the backlight for the next keypress. Repeating On leaves a lit backlight and its 60-second timer alone. **RGB off** clears the base lighting even while you type and prevents further typing from relighting it. The setting is temporary and preserves local controls and status indicators. See the [Phase 2 protocol and hardware checks](bluetooth-link.md#phase-2-on-a-keyboard).
 
 ## Bluetooth link test
 

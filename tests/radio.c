@@ -590,11 +590,11 @@ static void remote_rgb_test(void) {
     rgb_command(2,0x80,false);
     assert(sends==before && !rgb_enabled);
     rgb_command(1,0x80,false);
-    assert(sends==before+1 && rgb_enabled && rgb_value==125 && rgb_wakes==1);
+    assert(sends==before+1 && rgb_enabled && rgb_value==125 && !rgb_wakes && rgb_timed_out);
     const uint8_t expected[]={0x4D,'K','1','A',1,0x80,0,0x2B,0xFF};
     assert(sent[5]==0x55 && sent[6]==11 && !memcmp(sent+9,expected,9));
     rgb_command(1,0x80,false);
-    assert(rgb_enabled && sends==before+2);
+    assert(rgb_enabled && sends==before+2 && !rgb_wakes && rgb_timed_out);
     rgb_command(0,0x80,false);
     assert(!rgb_enabled && sent[12]=='A' && sent[13]==0);
     rgb_command(0,0x80,false);

@@ -157,15 +157,20 @@ static void sleep_test(void) {
         indicator_set(WT_RECONNECTING,host);
         indicator_set(WT_CONNECTED,host);
         assert(timeout == CONNECTED_BACKLIGHT_DISABLE_TIMEOUT * 1000UL);
+        assert(!timeout_resets); // Link events must never count as keyboard input.
+        indicator_init(); // Returning from USB to the same host must restore the timeout.
+        timeout = RGB_MATRIX_TIMEOUT_INFINITE;
+        indicator_set(WT_CONNECTED,host);
+        assert(timeout == CONNECTED_BACKLIGHT_DISABLE_TIMEOUT * 1000UL && !timeout_resets);
         indicator_stop(); // Simulate an expired connection indication.
         assert(!indicator_is_running());
         unsigned before = timeout_resets;
         indicator_set(WT_SUSPEND,0); // Exact host value sent by the radio sleep handler.
-        assert(timeout == 1000 && timeout_resets == before + 1);
+        assert(timeout == 1000 && timeout_resets == before);
         assert(!indicator_is_running());
         assert(pins[A8] && pins[C9]);
         indicator_set(WT_DISCONNECTED,0); // Module-reset disconnect after sleep is ignored.
-        assert(timeout == 1000 && timeout_resets == before + 1);
+        assert(timeout == 1000 && timeout_resets == before);
         indicator_set(WT_CONNECTED,host);
         assert(indicator_is_running()); // Same host must show a fresh connection indication.
         assert(timeout == CONNECTED_BACKLIGHT_DISABLE_TIMEOUT * 1000UL);

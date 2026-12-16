@@ -118,7 +118,6 @@ static pin_t p24g_led_pin_list[P24G_HOST_DEVICES_COUNT] = P24G_INDICATION_LED_PI
 #    define LED_DRIVER_ENABLE_NOEEPROM led_matrix_enable_noeeprom
 #    define LED_DRIVER_DISABLE_NOEEPROM led_matrix_disable_noeeprom
 #    define LED_DRIVER_DISABLE_TIMEOUT_SET led_matrix_disable_timeout_set
-#    define LED_DRIVER_DISABLE_TIME_RESET led_matrix_disable_time_reset
 #    define LED_DRIVER_TIMEOUTED led_matrix_timeouted
 #endif
 
@@ -145,13 +144,13 @@ static pin_t p24g_led_pin_list[P24G_HOST_DEVICES_COUNT] = P24G_INDICATION_LED_PI
 #    define LED_DRIVER_ENABLE_NOEEPROM rgb_matrix_enable_noeeprom
 #    define LED_DRIVER_DISABLE_NOEEPROM rgb_matrix_disable_noeeprom
 #    define LED_DRIVER_DISABLE_TIMEOUT_SET rgb_matrix_disable_timeout_set
-#    define LED_DRIVER_DISABLE_TIME_RESET rgb_matrix_disable_time_reset
 #    define LED_DRIVER_TIMEOUTED rgb_matrix_timeouted
 #endif
 
 bool LED_INDICATORS_KB(void);
 
 void indicator_init(void) {
+    indicator_state = WT_RESET;
     memset(&indicator_config, 0, sizeof(indicator_config));
 
 #if defined(BT_INDICATION_LED_PIN_LIST)
@@ -197,10 +196,6 @@ void indicator_disable(void) {}
 
 void indicator_set_backlit_timeout(uint32_t time) {
     LED_DRIVER_DISABLE_TIMEOUT_SET(time);
-}
-
-static inline void indicator_reset_backlit_time(void) {
-    LED_DRIVER_DISABLE_TIME_RESET();
 }
 
 bool indicator_is_enabled(void) {
@@ -372,8 +367,7 @@ void indicator_set(wt_state_t state, uint8_t host_index) {
     bool host_optional = state == WT_SUSPEND || state == WT_DISCONNECTED;
     if (host_index != 24 && (host_index > BT_HOST_DEVICES_COUNT || (!host_index && !host_optional))) return;
 
-    static uint8_t pre_state          = 0;
-    static uint8_t current_state      = 0;
+    wt_state_t     pre_state          = indicator_state;
     static uint8_t current_host       = 0;
     bool           host_index_changed = false;
 
@@ -384,23 +378,15 @@ void indicator_set(wt_state_t state, uint8_t host_index) {
         current_host       = host_index;
     }
 
-    if (current_state != state || host_index_changed || state == WT_RECONNECTING) {
-        // Some BT chips need to reset to enter sleep mode, ignore it.
-        if (current_state == WT_SUSPEND && state == WT_DISCONNECTED) return;
+    if (pre_state == state && !host_index_changed && state != WT_RECONNECTING) return;
+    // Some BT chips need to reset to enter sleep mode, ignore it.
+    if (pre_state == WT_SUSPEND && state == WT_DISCONNECTED) return;
 
-        pre_state     = current_state;
-        current_state = state;
-        (void)pre_state;
-    } else {
-        return;
-    }
-
+    // Status overlays have their own clock. Never synthesize an RGB key
+    // event or extend the user's current lighting interval on a link change.
     indicator_timer_buffer = timer_read32();
-
-#if defined(LED_MATRIX_ENABLE) || defined(RGB_MATRIX_ENABLE)
-    /* Turn on backlight mode for indicator */
-    indicator_enable();
-    indicator_reset_backlit_time();
+#ifdef LED_MATRIX_ENABLE
+    led_matrix_disable_time_reset();
 #endif
 
     switch (state) {

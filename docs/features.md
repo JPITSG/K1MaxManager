@@ -32,7 +32,9 @@ With RGB disabled, Fn hints leave the inactive brightness, `UG_NEXT`/`UG_PREV`, 
 
 ## Power/behavior changes
 
-Wireless RGB idle timeout changes from 600 to 60 seconds while connected, and 40 to 20 seconds while disconnected. Connection-loss/suspend handling still uses the original short 1-second timeout. USB RGB has no ordinary idle timeout; host suspend still turns it off. Fn/Caps overlays when RGB is off expire after 30 seconds of input inactivity. A held key still prevents MCU STOP.
+On keyboard 0.1.1, wireless RGB waits for a physical keypress after startup, a switch to wireless, Bluetooth enable or an idle timeout. A held key's release cannot start the backlight. Once lit, each press and release restarts the 60-second connected idle timer. Repeating **RGB on**, checking the schedule or reconnecting without typing leaves a dark backlight dark. **RGB off** disables the base effect and clears it on the next render, even while typing. The physical lighting toggle still works immediately.
+
+The ordinary disconnected timeout is 20 seconds. Connection loss and suspend select a short 1-second timeout. All three timeouts count from the last input. USB RGB has no ordinary idle timeout. Host suspend still turns it off. Fn/Caps overlays when RGB is off expire after 30 seconds of input inactivity. A held key still prevents MCU STOP.
 
 On battery power, the RGB frame interval is 33 ms instead of 16 ms. Static frames are not retransmitted when their final PWM bytes are unchanged. SPI failures leave data dirty so it can be retried. These changes reduce lighting/CPU/SPI work; they do not establish a measured battery-life percentage.
 

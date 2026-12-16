@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: MIT OR GPL-2.0-or-later
 // Shared SHA-256 for the updater and STM32 staging checks.
 #pragma once
 #include <stdint.h>

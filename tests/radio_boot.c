@@ -85,6 +85,7 @@ host_driver_t *host_get_driver(void) { return driver; }
 void host_set_driver(host_driver_t *value) { driver=value; }
 void k1_rgb_reinitialize_driver(void) { assert(!"The first transport selection must not reinitialize LEDs"); }
 void k1_power_activity(void) {}
+void k1_rgb_wait_for_key(void) {}
 void rgb_matrix_disable_timeout_set(uint32_t timeout) {}
 void rgb_matrix_disable_time_reset(void) {}
 void keychron_log(const char *message) {}

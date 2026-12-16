@@ -8,6 +8,8 @@ void k1_hints_render(void);
 bool k1_fn_active(void);
 bool k1_green_active(void);
 bool k1_overlay_active(void);
+void k1_rgb_keypress(void);
+void k1_rgb_wait_for_key(void);
 uint8_t k1_rgb_effect(uint8_t effect);
 /* Renderer-only effect id for the black base under overlays; never stored. */
 #define K1_RGB_EFFECT_OVERLAY RGB_MATRIX_EFFECT_MAX

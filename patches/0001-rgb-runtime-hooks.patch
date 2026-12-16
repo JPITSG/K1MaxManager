@@ -10,7 +10,17 @@
  #include "progmem.h"
  #include "eeprom.h"
  #include "eeconfig.h"
-@@ -292,7 +295,13 @@ static void rgb_task_timers(void) {
+@@ -181,6 +184,9 @@ void rgb_matrix_handle_key_event(uint8_t row, uint8_t col, bool pressed) {
+ #ifndef RGB_MATRIX_SPLIT
+     if (!is_keyboard_master()) return;
+ #endif
++#ifdef K1MAX_RGB_RUNTIME
++    if (pressed) k1_rgb_keypress();
++#endif
+ 
+ #ifdef RGB_MATRIX_KEYREACTIVE_ENABLED
+     uint8_t led[LED_HITS_TO_REMEMBER];
+@@ -292,7 +298,13 @@ static void rgb_task_timers(void) {
  static void rgb_task_sync(void) {
      eeconfig_flush_rgb_matrix(false);
      // next task
@@ -25,7 +35,7 @@
  }
  
  static void rgb_task_start(void) {
-@@ -349,6 +358,11 @@ static void rgb_task_render(uint8_t effect) {
+@@ -349,6 +361,11 @@ static void rgb_task_render(uint8_t effect) {
              // -----End rgb effect switch case macros-------
              // ---------------------------------------------
  
@@ -37,7 +47,23 @@
          // Factory default magic value
          case UINT8_MAX: {
              rgb_matrix_test();
-@@ -404,6 +418,9 @@ void rgb_matrix_task(void) {
+@@ -370,6 +387,15 @@
+ }
+ 
+ static void rgb_task_flush(uint8_t effect) {
++#if defined(K1MAX_RGB_RUNTIME) && defined(RGB_MATRIX_DRIVER_SHUTDOWN_ENABLE)
++    /* Enabling or disabling an already dark backlight changes only the
++     * enable bit. Do not wake the LED driver to send another black frame. */
++    if (driver_shutdown && effect == RGB_MATRIX_NONE && rgb_last_effect == RGB_MATRIX_NONE) {
++        rgb_last_enable = rgb_matrix_config.enable;
++        rgb_task_state = SYNCING;
++        return;
++    }
++#endif
+     // update last trackers after the first full render so we can init over several frames
+     rgb_last_effect = effect;
+     rgb_last_enable = rgb_matrix_config.enable;
+@@ -404,6 +430,9 @@ void rgb_matrix_task(void) {
                               false;
  
      uint8_t effect = suspend_backlight || !rgb_matrix_config.enable ? 0 : rgb_matrix_config.mode;
@@ -47,7 +73,7 @@
  
      switch (rgb_task_state) {
          case STARTING:
-@@ -485,6 +502,15 @@ __attribute__((weak)) bool rgb_matrix_indicators_advanced_user(uint8_t led_min,
+@@ -485,6 +514,15 @@ __attribute__((weak)) bool rgb_matrix_indicators_advanced_user(uint8_t led_min,
      return true;
  }
  

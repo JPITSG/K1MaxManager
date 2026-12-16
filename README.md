@@ -8,11 +8,11 @@ The project has three parts:
 
 - **Keyboard firmware.** A QMK/ChibiOS port for the keyboard's STM32F401, split into small, host-tested modules. It keeps the stock layers, RGB effects, wireless modes and factory controls, and adds VIA remapping. Bluetooth power use drops through [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md) and a [prompt return to sleep](docs/background-wake.md) after radio wake-ups. It also adds [bounded reconnect recovery](docs/reconnect-recovery.md) and a [recovery loader](docs/recovery-loader.md) that keeps the USB-installed application as a fallback while a Bluetooth update is on trial.
 - **Radio firmware patch.** A version-locked patch for the keyboard's LKBT51 Bluetooth and 2.4 GHz module. It extends connected idle to 24 hours (12 hours on the stock radio), adds opt-in Bluetooth suspend and [fixes READY stalls after Caps Lock feedback](docs/caps-lock-recovery.md). The patcher downloads Keychron's public radio image, checks its hash and patches it locally. No Keychron binary is stored in this repository.
-- **K1 Max Manager** (`K1MaxManager.exe`). A single Windows app with both firmware images built in. It shows installed and bundled versions and installs each image over USB or Bluetooth. Every install is verified, and Bluetooth installs are signed. It can switch RGB over Bluetooth and stores [solar settings](docs/solar-settings.md) on the keyboard. The optional **Lighting Service** turns RGB on at sunset and off at sunrise, shifted by an offset you choose. It calculates the schedule offline and keeps working while Manager is closed.
+- **K1 Max Manager** (`K1MaxManager.exe`). A single Windows app with both firmware images built in. It shows installed and bundled versions and installs each image over USB or Bluetooth. Every install is verified, and Bluetooth installs are signed. It can switch RGB over Bluetooth and stores [solar settings](docs/solar-settings.md) on the keyboard. The optional **Lighting Service** enables RGB for the next keypress at sunset and switches it off at sunrise, shifted by an offset you choose. It calculates the schedule offline and keeps working while Manager is closed.
 
 | Component | Current version |
 |---|---|
-| Keyboard firmware | 0.1.0 |
+| Keyboard firmware | 0.1.1 |
 | Radio firmware | 0.3.2 |
 | Lighting Service | 0.0.4 |
 
@@ -49,7 +49,7 @@ The [K1 Max Manager guide](docs/windows-updater.md) explains every card, status 
 
 ## Keyboard controls
 
-The four stock layers and their key assignments are unchanged. On the Windows layer, Fn+C cycles colors, Fn+Page Up/Down changes the effect and Fn+F5/F6 changes brightness. Fn plus the top-right lighting key toggles RGB. Fn+B shows the battery level on battery power, and Fn+N toggles NKRO. Wireless RGB turns off after 60 seconds idle while connected and 20 seconds while disconnected. See [features and controls](docs/features.md) for the full list.
+The four stock layers and their key assignments are unchanged. On the Windows layer, Fn+C cycles colors, Fn+Page Up/Down changes the effect and Fn+F5/F6 changes brightness. Fn plus the top-right lighting key toggles RGB. Fn+B shows the battery level on battery power, and Fn+N toggles NKRO. On wireless, Bluetooth **RGB on** and the sunset schedule wait for a keypress before lighting the keys. The backlight goes dark after 60 seconds idle while connected and normally after 20 seconds while disconnected. **RGB off** also turns off a lit backlight while you type. See [features and controls](docs/features.md) for the full list.
 
 ## Building
 

@@ -1,5 +1,15 @@
 # Validation record
 
+[Wireless RGB on keypress](features.md), 2026-12-16 — **70 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The original renderer, indicator, transport and Bluetooth command tests failed with the new expectations on 0.1.0. The patched QMK renderer now keeps an idle LED driver asleep when Manager or the schedule enables RGB. Tests cover a held key's release, the next press, repeated On while lit and after timeout, the 60-second boundary, overlays, reconnect after a shorter timeout, and manual and scheduled Off during typing. A new scheduled Off also clears the enable bit at zero brightness.
+
+The Manager build contains both keyboard images. Radio 0.3.2 and Lighting Service 0.0.4 match the previous release byte for byte. No hardware was flashed. Physical lighting, Bluetooth wake timing and battery consumption remain unverified.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| Keyboard USB template | 0.1.1 | 113,660 | `c38274511179a7b5c303e7d9e2f596181c38f999c04052a35a6732913288ac83` |
+| Keyboard wireless application | 0.1.1 | 80,876 | `18e9268b90c9f86040fa067324a649f8684cb3cd52c51c32bae4b373e347554a` |
+| K1MaxManager.exe | Keyboard 0.1.1, radio 0.3.2, service 0.0.4 | 1,741,824 | `5bf2368db6bc8f12ce47ffb6098da24e51af34c465ac93fbe9d1d30b7ef69bc4` |
+
 [Lighting reliability · Phase 5](lighting-service.md#upgrade-and-check-reliability), 2026-12-15 — **70 test groups passed** with `SANITIZE=1` and Unicorn. The previous service skipped an already confirmed target after a simulated keyboard restart. Tests now exercise the compiled keyboard receiver and service through a cold start, a lost acknowledgement, a reconnect, a manual choice and the next switch. Renderer tests checked that an expired RGB timeout stays expired. The storage test rejected partial, expired and disconnected interval requests and detected no additional flash writes.
 
 A separate integration run connected the service logic, emulated TC32 radio handlers and compiled STM32 SPI, lighting and QMK storage code. It passed with deliberate losses across 62 writes, including a lost interval reply. A simulated signed upgrade with dropped requests went from 0.0.9 B through 0.0.5 A to 0.1.0 B in 5,899 writes. Radio 0.3.2 is unchanged.

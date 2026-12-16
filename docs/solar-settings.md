@@ -4,7 +4,7 @@
 
 ## Test on the keyboard
 
-1. Use the existing enrollment and choose **Keyboard via BT**. Wait for 0.1.0 and the running image verification. Skip this step if the keyboard already runs 0.1.0.
+1. Use the existing enrollment and choose **Keyboard via BT**. Wait for 0.1.1 and the running image verification. Skip this step if the keyboard already runs 0.1.1 or later.
 2. Select this PC's BT slot. Open **Solar settings** and wait for the keyboard to respond. A new keyboard record starts empty. If you already have values saved, **Read** reloads them and discards unsaved edits.
 3. Enter approximate latitude, longitude and a signed whole number of seconds. Use up to two decimal places for coordinates, with a decimal point or comma. North and east are positive. South and west are negative.
 4. Choose **Save to keyboard**. Wait for **Saved and verified on the keyboard.** Close Manager, power-cycle the keyboard normally and reconnect. Reopen Manager and **Solar settings**. Check all three values locally. No need to share coordinates.
@@ -40,6 +40,6 @@ Manager reads again before saving and compares with the original editor snapshot
 
 Keyboard 0.1.0 adds `FD46` on the existing encrypted channel. The service uses the same transaction ID as the four-part read. All four parts must have been requested on the current connection within 15 seconds, with a valid record that still matches the snapshot. The eight-byte body contains the desired base state (0 or 1), marker `D7` and the next switch in six little-endian bytes of UTC seconds since the Windows FILETIME epoch. Zero means no upcoming switch. The keyboard compares the interval for equality and needs no wall clock.
 
-A fresh interval can apply a different base state under the existing power and update guards. A matching state leaves the brightness, effect and idle timer alone. A differing state in an interval already handled is a manual choice. Replies distinguish applied, already matched and manual, echoing the target, marker and transaction ID. Retries after a lost reply cannot re-enable a timed-out effect. This operation never writes the stored record.
+A fresh interval can apply a different base state under the existing power and update guards. On 0.1.1, On enables the base effect for the next keypress. Off requires the enable bit to be clear, even if brightness is zero. A matching state leaves the brightness, effect and idle timer alone. A differing state in an interval already handled is a manual choice. Replies distinguish applied, already matched and manual, echoing the target, marker and transaction ID. Retries after a lost reply cannot re-enable a timed-out effect. This operation never writes the stored record.
 
 [Tests and limitations](validation.md) cover the portable sender, receiver, wear leveling and simulated radio link.

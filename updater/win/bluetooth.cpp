@@ -594,7 +594,7 @@ BluetoothResult run(Session &s, bool usb_expected) {
         const bool on = s.action == BluetoothAction::On;
         const char *error = k1_ble_set_rgb(&io, version.c_str(), on, nonce);
         if (error) throw Failure{error};
-        return {true, false, false, on ? "Keyboard confirmed RGB on." : "Keyboard confirmed RGB off."};
+        return {true, false, false, on ? "Keyboard confirmed RGB enabled." : "Keyboard confirmed RGB disabled."};
     }
     if (s.observer) s.log("USB: bridge cross-check enabled. Test values travel over Bluetooth only.");
     else if (!usb_expected) s.log("BLE only: no USB cross-check requested.");

@@ -168,6 +168,7 @@ static void overlay_test(void) {
         rgb_t expect = i==50 ? (rgb_t){0,255,0} : (rgb_t){0,0,0};
         assert(!memcmp(&pixels[i],&expect,sizeof(expect)));
     }
+    k1_rgb_keypress();
     enabled=true; assert(k1_rgb_effect(5)==5); enabled=false; // Caps over a running effect keeps it.
     now=K1_OVERLAY_IDLE_MS;
     assert(!k1_overlay_active() && k1_rgb_effect(0)==0 && k1_power_idle());
@@ -175,6 +176,7 @@ static void overlay_test(void) {
     queue_empty=false; assert(!k1_power_idle()); queue_empty=true;
     retry=1; assert(!k1_power_idle()); retry=0;
     indicator=true; assert(k1_rgb_effect(0)==K1_RGB_EFFECT_OVERLAY && !k1_power_idle());
+    k1_rgb_keypress();
     enabled=true; assert(k1_rgb_effect(5)==5); enabled=false; // Radio indication over a running effect.
     suspended=true; assert(k1_rgb_effect(0)==0); suspended=false; indicator=false;
     assert(k1_rgb_frame_interval()==33); usb=true; assert(k1_rgb_frame_interval()==16); usb=false;

@@ -58,7 +58,7 @@ void update(HWND hwnd) {
         r.solar==Solar::Unsupported ? L"Install keyboard 0.0.9 or later for solar settings." :
         r.solar==Solar::Invalid ? L"Clear the invalid record in Solar settings, then save again." :
         r.solar==Solar::Empty ? L"Add a location and offset in Solar settings." :
-        r.generation==9 ? L"Update the keyboard to 0.1.0 to preserve manual changes." :
+        r.generation==9 ? L"Update the keyboard to preserve manual changes." :
         s.version==L"0.0.3" ? L"Update the service to monitor keyboard reconnects." :
         r.solar==Solar::Ready && r.state!=State::Confirmed ? L"Showing the last reading. A fresh check is pending." :
         a.delivery==Delivery::Manual ? L"Manual RGB stays in effect until the next scheduled switch." :
