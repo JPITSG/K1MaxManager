@@ -2,7 +2,7 @@
 
 Custom firmware and a Windows companion app for the **Keychron K1 Max** keyboard, ANSI layout with RGB backlight (87 keys).
 
-![K1 Max Manager: keyboard, radio and lighting service with installed and bundled versions](docs/images/manager.png)
+![K1 Max Manager in the light theme: keyboard, radio and Lighting Service up to date, with installed and bundled versions](docs/images/manager.png)
 
 The project has three parts:
 
@@ -19,6 +19,12 @@ The project has three parts:
 ## Screenshots
 
 <table>
+  <tr>
+    <td colspan="2"><img src="docs/images/manager-dark.png" width="816" alt="K1 Max Manager in the dark theme, offering keyboard 0.1.1 over Bluetooth with the radio and Lighting Service still to update"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Update waiting (dark theme)</td>
+  </tr>
   <tr>
     <td valign="top"><img src="docs/images/lighting-service.png" width="400" alt="Lighting Service in the dark theme: solar settings, automatic RGB schedule and service session"></td>
     <td valign="top"><img src="docs/images/solar-settings.png" width="400" alt="Solar settings: latitude, longitude, offset and today's RGB switch times"></td>

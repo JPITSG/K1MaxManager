@@ -43,6 +43,6 @@ For a later upgrade from B, the sender first presents the new signed metadata to
 
 ## Reproduction and limits
 
-Use the [normal build commands](../README.md#build). For 0.0.6 the default build also reproduces the 0.0.5 setup pair under `build/boot/setup/`. The builder checks the USB versions inside both links. Later versions normally use their own wired image for new enrollments. The build-time `--boot-public-key` option is for separately managed keys. A custom pre-enrolled image cannot be silently re-keyed with the Windows setup button.
+Use the [normal build commands](../README.md#building). For 0.0.6 the default build also reproduces the 0.0.5 setup pair under `build/boot/setup/`. The builder checks the USB versions inside both links. Later versions normally use their own wired image for new enrollments. The build-time `--boot-public-key` option is for separately managed keys. A custom pre-enrolled image cannot be silently re-keyed with the Windows setup button.
 
 The [tests](../tests/test_ota.py) use disposable OpenSSL signatures, the production sender and receiver and modeled peripherals. The [validation record](validation.md) describes the additional ARM and radio simulations. No test flashes hardware.
