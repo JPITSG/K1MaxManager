@@ -76,9 +76,23 @@ std::wstring image_summary(size_t size, const char *sha) {
 
 bool older(const std::string &installed, const char *bundled) { return compare_versions(installed, bundled) == -1; }
 
-// The Bluetooth updater needs a keyboard that reported an enrolled slot.
+// Both transports can identify a running slot. The updater separately
+// checks enrollment and the signing key before attempting an install.
 bool bluetooth_updatable() {
-    return app.kb.count == 1 && app.probed && app.probe_ok && app.probe.boot_slot && keyboard_version() >= "0.0.5";
+    const bool slot = app.kb.count == 1 ? app.probed && app.probe_ok && app.probe.boot_slot :
+                      !app.kb.count && !app.dfu.count && app.last_bt.slot;
+    return slot && compare_versions(keyboard_version(), "0.0.5") >= 0;
+}
+
+bool checking_versions() { return app.job == JOB_BLE && app.action == BluetoothAction::Versions; }
+
+void bluetooth_version(Row &row, const std::string &version, const char *bundled) {
+    row.caption = L"Last BT check";
+    row.installed = widen(version);
+    int cmp = compare_versions(version, bundled);
+    row.state = cmp == 0 ? L"Up to date" : cmp > 0 ? L"Newer" : L"Update available";
+    row.tone = cmp == 0 ? Tone::Success : cmp > 0 ? Tone::Info : Tone::Warning;
+    row.outdated = cmp == -1;
 }
 
 std::wstring joined(const std::wstring &first, const wchar_t *second) {
@@ -140,21 +154,29 @@ Row keyboard_row() {
             r.detail[1] = format(L"Slot %lc · Maintenance v2", (wint_t)app.probe.boot_slot);
         if (cmp != 0 && app.probed && !bluetooth_updatable())
             note(L"Unplug USB. Hold reset under the Space keycap, reconnect USB and release after 2 seconds.", Tone::Warning);
-    } else if (app.last_bt_slot || installing()) {
+    } else if (checking_versions()) {
         link = L"Bluetooth";
-        r.caption = L"Last BT check";
+        r.state = L"Checking…";
+        r.tone = Tone::Info;
+    } else if (app.last_bt.slot || installing()) {
+        link = L"Bluetooth";
         r.detail[0] = image_summary(K1_BUNDLE_BT_SIZE, K1_BUNDLE_BT_SHA256);
         if (installing()) {
             r.state = L"Updating";
             r.tone = Tone::Info;
             r.detail[1] = app.pause_stage == 2 ? L"Restarting" : L"Checking Slot B";
         } else {
-            r.state = L"Verified";
-            r.tone = Tone::Success;
-            r.installed = r.bundled;
-            r.detail[1] = format(L"Slot %lc · SHA-256 verified", (wint_t)app.last_bt_slot);
-            if (app.last_bt_slot == 'A') r.detail[0] = image_summary(K1_BUNDLE_KB_SIZE, K1_BUNDLE_KB_SHA256);
+            bluetooth_version(r, version, K1_BUNDLE_KB_VERSION);
+            if (app.last_bt.verified) r.state = L"Verified";
+            r.detail[1] = format(L"Slot %lc", (wint_t)app.last_bt.slot);
+            if (app.last_bt.verified) r.detail[1] += L" · SHA-256 verified";
+            if (app.last_bt.slot == 'A') r.detail[0] = image_summary(K1_BUNDLE_KB_SIZE, K1_BUNDLE_KB_SHA256);
         }
+    } else if (!app.last_bt.radio.empty()) {
+        link = L"Bluetooth";
+        r.state = L"Unavailable";
+        note(older(app.last_bt.radio, "0.3.0") ? L"Connect USB to check the keyboard version with this radio."
+                                              : L"Wake the keyboard and select Rescan, or connect USB to check its version.", Tone::Quiet);
     } else {
         r.state = L"USB offline";
         note(L"Use Bluetooth after enrollment. For USB setup or recovery, see Help.", Tone::Quiet);
@@ -206,14 +228,16 @@ Row radio_row() {
             note(L"Keep power on. Bluetooth will reconnect after the keyboard finishes installing the radio.", Tone::Info);
         else
             note(joined(noted ? app.stage_note : L"", L"Bluetooth will disconnect during installation."), Tone::Info);
-    } else if (app.last_bt_slot && !app.kb.count) {
-        const bool current = app.last_bt_radio == K1_BUNDLE_RADIO_VERSION;
+    } else if (checking_versions()) {
         link = L"Bluetooth";
-        r.caption = L"Last BT check";
-        r.installed = widen(app.last_bt_radio);
-        state(current ? L"Up to date" : L"Update available", current ? Tone::Success : Tone::Warning);
-        r.outdated = !current;
-        r.detail[1] = L"USB offline";
+        state(L"Checking…", Tone::Info);
+    } else if (!app.last_bt.radio.empty() && !app.kb.count) {
+        link = L"Bluetooth";
+        bluetooth_version(r, app.last_bt.radio, K1_BUNDLE_RADIO_VERSION);
+        if (older(app.last_bt.radio, "0.3.0"))
+            note(L"Connect USB to update this radio.", Tone::Info);
+        else if (r.outdated && older(app.last_bt.keyboard, K1_BUNDLE_KB_VERSION))
+            note(L"Update the keyboard first, then the radio.", Tone::Info);
     } else if (app.kb.count != 1) {
         link = L"Not connected";
         state(L"USB offline", Tone::Quiet);
@@ -270,7 +294,8 @@ bool radio_update_ready() {
         ? compare_versions(keyboard_version(), K1_BUNDLE_KB_VERSION) == 0 && app.probed && app.probe_ok && app.probe.bridge &&
           app.probe.transport == K1_TRANSPORT_BT && app.probe.diag_protocol == 2 && app.radio == Radio::Known &&
           older(app.radio_version, K1_BUNDLE_RADIO_VERSION)
-        : app.last_bt_slot && older(app.last_bt_radio, K1_BUNDLE_RADIO_VERSION);
+        : !app.kb.count && !app.dfu.count && app.last_bt.slot && app.last_bt.keyboard == K1_BUNDLE_KB_VERSION &&
+          older(app.last_bt.radio, K1_BUNDLE_RADIO_VERSION);
 }
 
 Banner banner_model() {
@@ -330,6 +355,7 @@ Message link_message() {
             return {app.stage_receiving ? L"Transferring over Bluetooth. Keep this BT slot selected."
                                         : L"Preparing the update. Keep this BT slot selected.", Tone::Info};
         if (app.close_after_ble) return {L"Finishing the Bluetooth request before closing…", Tone::Info};
+        if (checking_versions()) return {L"Checking installed versions over Bluetooth…", Tone::Info};
         if (app.action == BluetoothAction::Timeouts) return {L"Accessing idle timeouts over Bluetooth…", Tone::Info};
         if (app.action == BluetoothAction::Solar) return {L"Accessing solar settings over Bluetooth…", Tone::Info};
         if (app.action == BluetoothAction::Test) return {L"Testing the link… Keep the keyboard connected.", Tone::Info};

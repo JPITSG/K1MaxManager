@@ -6,13 +6,19 @@ Manager opens in the light theme on first use. The sun or moon button in the tit
 
 Manager paints its own title bar on Windows 10 and 11. Drag it to move the window, double-click it to maximize, and right-click it or press Alt+Space for the window menu. The maximize button offers Windows 11 snap layouts. The window resizes from its edges and never gets smaller than its design size, unless the screen is smaller.
 
+## Installed versions
+
 The table lists the keyboard, radio and Lighting Service with their installed and bundled versions side by side. A note under a row says what to do when something needs attention, and a banner above the table offers the recommended update.
 
 | Row | Installed version | Status |
 |---|---|---|
-| Keyboard | USB device version (QMK `usb.device_version`) | Up to date, Update available, Updating, Verified, DFU ready, Driver needed, Multiple devices, USB offline |
-| Radio | Queried through the keyboard (command `0x60`), BT mode only | Up to date, Update available, Newer, Checking, Reading, Updating, Switch to BT, No reply, No bridge, Unavailable, USB offline |
+| Keyboard | USB device version or the running slot’s Bluetooth reply | Up to date, Update available, Newer, Checking, Updating, Verified, DFU ready, Driver needed, Multiple devices, USB offline, Unavailable |
+| Radio | USB bridge (command `0x60` in BT mode) or Bluetooth Device Information | Up to date, Update available, Newer, Checking, Reading, Updating, Switch to BT, No reply, No bridge, Unavailable, USB offline |
 | Lighting service | Windows Service Control Manager, installed executable version and live status | Not installed, Running, Stopped, Update available, Working, Checking, Unavailable |
+
+With USB unplugged, Manager checks once at launch for a single paired K1 Max that Windows reports as connected over Bluetooth. The **Installed** columns start with dashes. As soon as the check finishes, **Last BT check** shows the versions Manager read. If both are older than the bundle, update the keyboard first. The **Verified** label requires a separate check of the running image’s SHA-256.
+
+If the keyboard was asleep or disconnected, select this PC’s BT slot, tap Shift and choose **Rescan**. Manager does not poll Bluetooth in the background. The version check works without the Lighting Service and leaves firmware and settings alone. Older radios can report their own version but require USB to check the keyboard. USB and DFU devices take priority over the Bluetooth check.
 
 Choose **Install** in the Lighting service row to install and start it. Use **Manage** for status, delayed testing, restart, stop, reinstall and removal. A newer bundle offers **Update**. [Lighting Service 0.0.4](lighting-service.md#automatic-rgb) applies the current schedule on startup when the keyboard has valid settings.
 
@@ -63,7 +69,7 @@ Choose **RGB off** or **RGB on** in the Backlight panel. The acknowledgement com
 
 ## Bluetooth link test
 
-**Test link** in the Bluetooth link panel runs a temporary read/write check against the paired K1 Max on Windows 10 version 1703 or later. No firmware installation is needed. It works with USB unplugged. A data cable lets the app independently check the Bluetooth test values through the STM32. The keyboard and radio rows show USB status, so **USB offline** is expected on battery.
+**Test link** in the Bluetooth link panel runs a temporary read/write check against the paired K1 Max on Windows 10 version 1703 or later. No firmware installation is needed. It works with USB unplugged. A data cable lets the app independently check the Bluetooth test values through the STM32. The link test leaves the installed versions alone. Use **Rescan** to refresh them.
 
 1. Select **BT** and the slot paired to this PC. Confirm you can type over Bluetooth. Close VIA and other keyboard tools.
 2. Connect USB without changing the mode switch. Wait for the installed versions to appear. Choose **Test link**. Expect **Bluetooth passed 2/2** and **USB bridge passed 2/2**.
@@ -99,7 +105,7 @@ This is the protocol of the hardware-verified [Windows diagnostic updater](radio
 
 On an already paired K1 Max, update over Bluetooth from the Keyboard row first, then from the Radio row. The first update still runs through the previously installed radio. After installing radio 0.3.2, let the connected keyboard idle until its lighting goes out. Without pressing a key, choose **Bluetooth** in both rows again. Current versions are verified without another installation. For a transfer test, **Stage test** exercises the signed upload without activation.
 
-Windows attempts [uncached service discovery](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) even if an initially selected paired device is marked offline. A disconnected keyboard that has stopped listening can still require a physical wake. Awake or asleep, the app checks the same single paired device, service and characteristic properties, model, PnP ID and radio revision before sending update messages.
+For an explicit update, Windows attempts [uncached service discovery](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) even if an initially selected paired device is marked offline. A disconnected keyboard that has stopped listening can still require a physical wake. Awake or asleep, the app checks the same single paired device, service and characteristic properties, model, PnP ID and radio revision before sending update messages.
 
 On Windows 11 the app requests [temporary high throughput](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.requestpreferredconnectionparameters) while an update or staging check is open. It releases the request on disconnect, completion or error. Windows may decline the request. Windows 10 and other unsupported configurations use the existing connection. The app logs which path was used.
 
@@ -107,9 +113,9 @@ Discovery and the initial keyboard challenge share a 25-second asynchronous wait
 
 ## Bluetooth access during discovery
 
-After checking the model and radio version, Manager requests only the required value on the vendor service. Activity shows `1912/2B12` for updates, RGB and solar settings or `1912/2B15` for **Test link**. **Bluetooth verified** in the Lighting service row describes the service's last check. Manager opens its own connection.
+After checking the model and radio version, Manager requests only the required value on the vendor service. Activity shows `1912/2B12` for version checks, updates, RGB and settings or `1912/2B15` for **Test link**. **Bluetooth verified** in the Lighting service row describes the service's last check. Manager opens its own connection.
 
-If Windows denies discovery of that value or reports a sharing conflict, Manager closes its Bluetooth handles and tries once more after half a second. It keeps the original startup deadline, checks the same paired device and radio revision again, [requests access](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.requestaccessasync) and [opens the service for shared use](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.openasync). A permission refusal or another discovery failure ends the attempt. This retry covers discovery only. It never repeats a firmware command.
+If Windows denies discovery of that value or reports a sharing conflict, Manager closes its Bluetooth handles and tries once more after half a second. It keeps the original startup deadline, checks the same paired device and radio revision again, [requests access](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.requestaccessasync) and [opens the service for shared use](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice.openasync). The version check skips the explicit access request and tries shared access directly. A permission refusal or another discovery failure ends the attempt. This retry covers discovery only. It never repeats a firmware command.
 
 For an initial discovery failure before **encrypted update channel ready**, the transfer has not started. Leave the Lighting Service installed. Close any other keyboard utilities, reopen Manager and retry the same action. If access still fails, use **Copy log** before closing Manager.
 
@@ -137,7 +143,7 @@ For screenshots and device-free UI checks, build the separate preview executable
 python3 scripts/build_updater.py --preview
 ```
 
-On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--open=timeouts`, `solar`, `service`, `help`, `flash` (with `--state=dfu`) or `confirm` to open that dialog. Add `--check` to verify that text fits, that no button clips or overlaps, that the painted title bar answers like the system's, that a larger window stretches, that a dialog drags and closes from its own header and cannot be resized, and that the transfer state and disabled controls survive a theme change. The check exits with code 0 on success. Available states are `ready`, `none`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking`, `authorizing`, `service`, `svcstop`, `svcupdate`, `svcoffline`, `svcdenied`, `svcsync`, `svcempty`, `svcinvalid`, `svccached`, `svclegacy`, `svcretry`, `svcdeclined`, `svcmanual` and `svcnowatch`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
+On Windows, run `.\build\updater\K1MaxManager-preview.exe --state=radio --dark` to see a radio transfer. Omit `--dark` for light mode. Add `--open=timeouts`, `solar`, `service`, `help`, `flash` (with `--state=dfu`) or `confirm` to open that dialog. Add `--check` to verify that text fits, that no button clips or overlaps, that the painted title bar answers like the system's, that a larger window stretches, that a dialog drags and closes from its own header and cannot be resized, and that the transfer state and disabled controls survive a theme change. The check exits with code 0 on success. Available states are `ready`, `none`, `btchecking`, `btcurrent`, `btupdate`, `btradio`, `btlegacy`, `btnewer`, `btoffline`, `multiple`, `usb`, `reading`, `nobridge`, `noreply`, `current`, `update`, `dfu`, `driver`, `flash`, `radio`, `complete`, `failed`, `ble`, `bleonly`, `blebusy`, `blepartial`, `blefail`, `rgbon`, `rgboff`, `rgbwait`, `rgbfail`, `stage`, `paused`, `verified`, `setup`, `ota`, `reboot`, `installed`, `rollback`, `rfupload`, `rfflash`, `rfok`, `rferror`, `waking`, `authorizing`, `service`, `svcstop`, `svcupdate`, `svcoffline`, `svcdenied`, `svcsync`, `svcempty`, `svcinvalid`, `svccached`, `svclegacy`, `svcretry`, `svcdeclined`, `svcmanual` and `svcnowatch`. The opt-in `--check-copy` preview test overwrites the clipboard and checks a long Unicode log. Use it on an isolated test desktop.
 
 `updater/core` holds the portable logic (DfuSe engine, radio bridge, image and version checks); `updater/win` the Win32 interface and USB access (SetupAPI, HID, WinUSB loaded on demand). `tests/test_updater.py` runs the core against simulated devices: an STM32 bootloader state machine with erase/program/read-back semantics and faults, and the keyboard bridge with a radio that loses and duplicates acknowledgements, reboots and stops answering. It also cross-compiles the Windows sources.
 

@@ -32,6 +32,10 @@ typedef struct {
     void (*step)(void *session, k1_update_step step, unsigned done, unsigned total);
 } k1_ota_job;
 
+// Read only OTA_INFO on a supported radio. Returns 'A' or 'B' for a stable
+// running slot, or zero with an empty version if it could not be confirmed.
+char k1_ble_version(const k1_ble_io *io, const uint8_t nonce[4], char version[12]);
+
 // Supply the compressed resource in job->transfer. newest() reflects the
 // uncached GATT revision read on the latest connection.
 const char *k1_ble_radio(const k1_ble_io *io, const char *radio, const uint8_t nonce[4], const k1_ota_job *job,

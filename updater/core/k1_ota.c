@@ -47,7 +47,7 @@ static void log_line(sender *s, const char *line) {
 }
 
 static void step(sender *s, k1_update_step what, unsigned done, unsigned total) {
-    if (s->job->step) s->job->step(s->job->session,what,done,total);
+    if (s->job && s->job->step) s->job->step(s->job->session,what,done,total);
 }
 
 static bool sign_image(sender *s, unsigned base) {
@@ -107,7 +107,7 @@ static int query(sender *s, unsigned op, unsigned *value) {
     fresh(s);
     bool wake = op==OTA_INFO;
     for (unsigned i=0; i<8; ++i) {
-        if (s->job->transfer.pause(s->job->transfer.ctx)) return -1;
+        if (s->job && s->job->transfer.pause(s->job->transfer.ctx)) return -1;
         if (wake && i==2) log_line(s,"Still waiting for the keyboard. Sending another read-only wake request.");
         if (send_frame(s, op)) {
             s->io->sleep_ms(s->io->ctx, i ? 160 : 60);
@@ -135,6 +135,22 @@ static int info(sender *s, unsigned *version) {
         log_line(s,line);
     }
     return status;
+}
+
+char k1_ble_version(const k1_ble_io *io, const uint8_t nonce[4], char version[12]) {
+    sender s = {.io=io};
+    uint8_t previous[K1_BLE_SIZE];
+    version[0] = 0;
+    if (io->read(io->ctx, previous) != 8) return 0;
+    memcpy(s.id, nonce, 4);
+    // query() increments the ID before sending. Even a random collision
+    // with the last reply in the radio must never count as a fresh read.
+    if ((uint8_t)(s.id[0]+1) == previous[4]) fresh(&s);
+    unsigned generation = 0;
+    int status = info(&s, &generation);
+    if (status != OTA_A && status != OTA_B) return 0;
+    k1_version_format((k1_version){generation/100, generation/10%10, generation%10}, version);
+    return status == OTA_A ? 'A' : 'B';
 }
 
 static const char *confirm_running(sender *s, int slot) {

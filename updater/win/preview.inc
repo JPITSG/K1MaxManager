@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Preview builds only (-DK1_PREVIEW): fixed UI states for screenshots. No
 // device access; never part of the shipped updater.
+std::wstring preview_scenario;
+
 void preview_state(const std::wstring &command_line) {
     std::wstring state = L"update";
     size_t at = command_line.find(L"--state=");
@@ -8,6 +10,7 @@ void preview_state(const std::wstring &command_line) {
         size_t start = at + 8;
         state = command_line.substr(start, command_line.find(L' ', start) - start);
     }
+    preview_scenario = state;
     auto keyboard = [](uint16_t bcd, int transport) {
         app.kb.count = 1;
         app.kb.raw_path = L"preview";
@@ -107,6 +110,23 @@ void preview_state(const std::wstring &command_line) {
         append_log(L"21:14:03  Keyboard detected, firmware " + widen(K1_BUNDLE_KB_VERSION));
         append_log(L"21:14:05  Radio firmware " + widen(K1_BUNDLE_RADIO_VERSION));
         if (state == L"complete") set_status(L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" installed and running", Tone::Success, 1000);
+    } else if (state == L"btchecking" || state == L"btcurrent" || state == L"btupdate" || state == L"btradio" ||
+               state == L"btlegacy" || state == L"btnewer" || state == L"btoffline") {
+        app.action = BluetoothAction::Versions;
+        app.job = JOB_BLE;
+        append_log(L"21:14:03  BLE: looking for one paired Keychron K1 Max.");
+        if (state != L"btchecking") {
+            auto *result = new BluetoothResult;
+            if (state == L"btlegacy") result->versions.radio = "0.2.9";
+            else if (state != L"btoffline") {
+                result->ble_ok = true;
+                result->versions = {state == L"btupdate" ? "0.1.1" : state == L"btnewer" ? "10.0.0" : K1_BUNDLE_KB_VERSION,
+                                    state == L"btcurrent" ? K1_BUNDLE_RADIO_VERSION : "0.3.1", 'B'};
+                append_log(L"21:14:04  Bluetooth versions: Keyboard " + widen(result->versions.keyboard) +
+                           L", radio " + widen(result->versions.radio) + L".");
+            }
+            SendMessageW(app.window, WM_APP_BLE_DONE, 0, (LPARAM)result);
+        }
     } else if (state == L"multiple") {
         app.kb.count = 2;
     } else if (state == L"noreply" || state == L"reading" || state == L"nobridge") {
@@ -163,8 +183,7 @@ void preview_state(const std::wstring &command_line) {
                         L"Received 38,912 / " + grouped(K1_BUNDLE_BT_SIZE) + L" bytes", Tone::Info, app.pause_stage ? 995 : 506);
         } else if (state == L"installed") {
             app.stage_tone = Tone::Success;
-            app.last_bt_slot = 'B';
-            app.last_bt_radio = "0.3.1";
+            app.last_bt = {K1_BUNDLE_KB_VERSION, "0.3.1", 'B', true};
             app.stage_note = L"Keyboard " + widen(K1_BUNDLE_KB_VERSION) + L" verified in Slot B.";
             append_log(L"21:18:21  STM32: running " + widen(K1_BUNDLE_KB_VERSION) + L" in slot B.");
             append_log(L"21:18:22  STM32: running image SHA-256 matches the bundle.");
@@ -189,8 +208,7 @@ void preview_state(const std::wstring &command_line) {
                         L"Received 36,864 / " + grouped(K1_PACKED_SIZE) + L" bytes",Tone::Info,app.pause_stage ? -1 : 529);
             if (app.pause_stage) append_log(L"21:23:02  Radio verified in keyboard storage. Bluetooth will go offline during local installation.");
         } else if (state == L"rfok") {
-            app.last_bt_slot = 'B';
-            app.last_bt_radio = K1_BUNDLE_RADIO_VERSION;
+            app.last_bt = {K1_BUNDLE_KB_VERSION, K1_BUNDLE_RADIO_VERSION, 'B', true};
             app.stage_tone = Tone::Success;
             app.stage_note = L"Radio " + widen(K1_BUNDLE_RADIO_VERSION) + L" verified over Bluetooth.";
             append_log(L"21:24:05  STM32: radio install result 2, 6229 blocks acknowledged.");
@@ -394,9 +412,36 @@ bool check_timeouts() {
     return passed && !app.timeout_dialog && !memcmp(&solar,&app.service.cache.value,sizeof(solar));
 }
 
+// Compare the rendered rows and recommendation with the simulated device.
+bool check_versions() {
+    const auto &kb = app.rows[0], &radio = app.rows[1];
+    const auto &state = preview_scenario;
+    if (state == L"installed" || state == L"rfok")
+        return kb.state == L"Verified" && kb.detail[1].find(L"SHA-256 verified") != std::wstring::npos;
+    if (state.compare(0, 2, L"bt")) return true;
+    if (kb.state == L"Verified" || kb.detail[1].find(L"SHA-256") != std::wstring::npos) return false;
+    if (state == L"btchecking" || state == L"btoffline")
+        return kb.installed == L"—" && radio.installed == L"—" && !app.banner.command &&
+               kb.state == (state == L"btchecking" ? L"Checking…" : L"USB offline");
+    if (radio.caption != L"Last BT check") return false;
+    if (state == L"btlegacy")
+        return radio.installed == L"0.2.9" && kb.installed == L"—" && kb.state == L"Unavailable" && !app.banner.command;
+    if (kb.caption != L"Last BT check" || kb.detail[1] != L"Slot B") return false;
+    if (state == L"btcurrent")
+        return radio.installed == widen(K1_BUNDLE_RADIO_VERSION) && kb.installed == widen(K1_BUNDLE_KB_VERSION) &&
+               kb.state == L"Up to date" && radio.state == L"Up to date" && !app.banner.command;
+    if (radio.installed != L"0.3.1" || !radio.outdated) return false;
+    if (state == L"btupdate")
+        return kb.installed == L"0.1.1" && kb.outdated && app.banner.command == ID_INSTALL &&
+               window_text(app.install) == L"Update" && window_text(app.radio_bt) != L"Update";
+    if (state == L"btnewer") return kb.installed == L"10.0.0" && kb.state == L"Newer" && !app.banner.command;
+    return kb.state == L"Up to date" && app.banner.command == ID_RADIO_BT && window_text(app.radio_bt) == L"Update";
+}
+
 // Exercise the real child buttons and live UI state without opening devices or
 // saving a preference. Run the preview with --check and any --state.
 bool check_preview() {
+    if (!check_versions()) return false;
     if (!check_layout() || !check_caption() || !check_dialog() || !check_timeouts()) return false;
     // A larger window stretches the table and log to its edges.
     RECT window;

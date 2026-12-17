@@ -395,22 +395,25 @@ struct Discovery {
         }
         s.limit.check_wait("Reopen Bluetooth control service");
     }
-    std::string identify();
+    bool open_paired();
+    bool may_connect() const { return initial && (s.updating() || s.settings); }
+    std::string identify(bool connected);
     void request_access();
     void open_shared();
     void find_mailbox();
     void secure_mailbox();
 };
 
-std::string Discovery::identify() {
+bool Discovery::open_paired() {
     s.log("BLE: looking for one paired Keychron K1 Max.");
     s.step(K1_FIND);
     s.device = paired_keyboard(s.window, s.identity, s.limit);
     B::BluetoothConnectionStatus status;
     check(s.device->get_ConnectionStatus(&status), "Check Bluetooth connection");
-    bool connected = status == B::BluetoothConnectionStatus_Connected;
-    if (!connected && ((!s.updating() && !s.settings) || !initial))
-        throw Failure{"K1 Max is paired but offline. Select this PC's BT slot and wake the keyboard."};
+    return status == B::BluetoothConnectionStatus_Connected;
+}
+
+std::string Discovery::identify(bool connected) {
     s.step(K1_SERVICES);
     if (connected && s.updating()) request_rate(s);
     s.log(connected ? "BLE: discovering services directly from the paired keyboard." :
@@ -420,7 +423,6 @@ std::string Discovery::identify() {
     s.step(K1_IDENTITY);
     s.log("BLE: services discovered. Reading model and revision.");
     auto info = unique_uuid<G::IGattDeviceService>(list, standard(0x180A), "Device Information service");
-    s.control = unique_uuid<G::IGattDeviceService>(list, vendor(0x1912), "vendor service ending in 1912");
     auto details = characteristics(info, s.limit, "Discover Device Information (180A)");
     auto field = [&](unsigned short id, const char *name) {
         auto item = unique_uuid<G::IGattCharacteristic>(details, standard(id), name);
@@ -432,7 +434,6 @@ std::string Discovery::identify() {
     if (s.updating()) s.log("BLE: received the model. Reading radio version.");
     auto revision = field(0x2A26, "Radio firmware revision");
     details.Reset();
-    close_object(info);
     if (pnp.size() == 7) {
         char line[100];
         snprintf(line, sizeof(line), "BLE: PnP source %u, VID %02X%02X, PID %02X%02X.", pnp[0], pnp[2], pnp[1], pnp[4], pnp[3]);
@@ -453,8 +454,12 @@ std::string Discovery::identify() {
         s.observer = nullptr;
     }
     bool test = s.action == BluetoothAction::Test;
-    bool supported = version == "0.3.0" || version == "0.3.1" || version == K1_BUNDLE_RADIO_VERSION;
-    if ((s.action == BluetoothAction::Stage || s.action == BluetoothAction::Install || s.action == BluetoothAction::Radio) && !supported)
+    bool supported = supports_info(version);
+    if (s.action != BluetoothAction::Versions || supported)
+        s.control = unique_uuid<G::IGattDeviceService>(list, vendor(0x1912), "vendor service ending in 1912");
+    close_object(info);
+    if (s.action == BluetoothAction::Versions && !supported) return version;
+    if (s.updating() && !supported)
         throw Failure{"Update requires radio 0.3.0, 0.3.1 or 0.3.2."};
     if (s.settings && !supported) throw Failure{"Keyboard settings require radio 0.3.0 or later."};
     if (!test && version != "0.2.9" && !supported)
@@ -478,7 +483,7 @@ void Discovery::request_access() {
 
 void Discovery::open_shared() {
     s.limit.check_wait("Open shared Bluetooth service 1912");
-    s.log("BLE: Windows granted permission. Opening service 1912 for shared read/write.");
+    s.log("BLE: opening service 1912 for shared read/write.");
     ComPtr<G::IGattDeviceService3> client;
     check(s.control.As(&client), "Get Bluetooth service 1912");
     Op<G::GattOpenStatus> op;
@@ -545,7 +550,6 @@ bool reconnect(void *ctx) {
 }
 
 BluetoothResult run(Session &s, bool usb_expected) {
-    auto version = connect_device(s);
     bool test = s.action == BluetoothAction::Test;
     uint8_t nonce[K1_BLE_NONCE];
     if (BCryptGenRandom(nullptr, nonce, sizeof(nonce), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
@@ -553,7 +557,30 @@ BluetoothResult run(Session &s, bool usb_expected) {
     k1_ble_io io = {&s, receive, transmit,
                     [](void *, unsigned ms) { Sleep(ms); },
                     [](void *ctx, int, const char *line) { static_cast<Session *>(ctx)->log(line); },
-                    s.observer ? observe : nullptr};
+                    nullptr};
+    if (s.action == BluetoothAction::Versions) {
+        BluetoothResult result;
+        s.limit = {GetTickCount64()+10000, s.stage};
+        Discovery discovery{s, true};
+        try {
+            discover(discovery, &result.versions.radio);
+        } catch (const Failure &e) {
+            result.message = e.message;
+            return result;
+        }
+        if (!s.mailbox) {
+            result.message = "This radio requires USB to check the keyboard version.";
+            return result;
+        }
+        char keyboard[12];
+        result.versions.slot = k1_ble_version(&io, nonce, keyboard);
+        result.versions.keyboard = keyboard;
+        result.ble_ok = result.versions.slot != 0;
+        result.message = result.ble_ok ? "Keyboard " + result.versions.keyboard + ", radio " + result.versions.radio + "."
+                                       : "Keyboard version unavailable. Wake the keyboard and select Rescan.";
+        return result;
+    }
+    auto version = connect_device(s);
     if (s.action == BluetoothAction::Solar || s.action == BluetoothAction::Timeouts) {
         if (!s.settings) throw Failure{"Missing settings request."};
         uint32_t id=0;
@@ -589,7 +616,7 @@ BluetoothResult run(Session &s, bool usb_expected) {
         std::string message = dry ? "Staged image verified. No firmware installed." :
             s.action == BluetoothAction::Radio ? "Radio " K1_BUNDLE_RADIO_VERSION " verified over Bluetooth." :
             std::string("Keyboard " K1_BUNDLE_KB_VERSION " verified in Slot ") + confirmed + ".";
-        return {true, false, false, message, confirmed, s.revision};
+        return {true, false, false, message, {K1_BUNDLE_KB_VERSION, s.revision, confirmed, true}};
     }
     if (!test) {
         const bool on = s.action == BluetoothAction::On;
@@ -597,7 +624,10 @@ BluetoothResult run(Session &s, bool usb_expected) {
         if (error) throw Failure{error};
         return {true, false, false, on ? "Keyboard confirmed RGB enabled." : "Keyboard confirmed RGB disabled."};
     }
-    if (s.observer) s.log("USB: bridge cross-check enabled. Test values travel over Bluetooth only.");
+    if (s.observer) {
+        io.observe = observe;
+        s.log("USB: bridge cross-check enabled. Test values travel over Bluetooth only.");
+    }
     else if (!usb_expected) s.log("BLE only: no USB cross-check requested.");
     auto result = k1_ble_test(&io, nonce);
     if (result.error) throw Failure{result.error};

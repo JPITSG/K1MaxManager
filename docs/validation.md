@@ -1,5 +1,13 @@
 # Validation record
 
+[Bluetooth version check at launch](windows-updater.md#installed-versions), 2026-12-17 — **73 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. Simulated discovery covered the single startup check, manual Rescan, USB and DFU priority, offline devices, older radios and shared access. Against the compiled keyboard receiver, Manager sent only `OTA_INFO`, read slots A and B, retried a lost request and rejected stale replies, invalid generations and a trial boot. No flash or restart operation ran during these checks.
+
+The Wine preview passed 54 checks across both themes at 100%, 150% and 200% scaling. The nine states cover pending, offline, current, older, newer and partially available versions, update order and the distinction between version reads and verified installations. The embedded keyboard, radio and service images match the preceding release byte for byte. Physical Windows Bluetooth discovery and version reads remain unverified. No hardware was flashed.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| K1MaxManager.exe | Keyboard 0.1.2, radio 0.3.2, service 0.0.4 | 2,061,312 | `737a33da603253f3caaf9de53b5b64a62716b5df2338e66da9536b72b658418b` |
+
 [Idle timeouts](windows-updater.md#idle-timeouts), 2026-12-16 — **73 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The custom radio duration and RGB limits failed against the previous fixed values. The new tests exercise the Manager sender, keyboard receiver, QMK wear leveling, interrupted writes, stale and incomplete reads, lost acknowledgements, storage failures and changes across reconnects. The patched TC32 radio accepted live configuration and decoded 1, 7, 1,440 and 2,184 minutes while retaining the settings reply path. The Cortex-M4 reset and wireless install tests now recognize GCC's private LTO suffix on the startup confirmation function.
 
 The Wine preview checked both themes at 100%, 150% and 200% scaling, including invalid input, save, defaults and reloading the saved values. Manager embeds both keyboard images. Radio 0.3.2 and Lighting Service 0.0.4 are unchanged. No hardware was flashed. Physical persistence after a power cycle, idle disconnect timing, RGB shutoff and battery use remain unverified.

@@ -21,6 +21,7 @@
 #include "../service/solar_clock.h"
 #include "owner.h"
 #include "bluetooth.h"
+#include "ble_discovery.h"
 #include "k1core.h"
 #include "resource.h"
 
@@ -212,8 +213,8 @@ struct App {
     Tone stage_tone = Tone::Quiet;
     NoteFor note_for = NoteFor::Link;
     bool close_after_ble = false, setup = false;
-    char last_bt_slot = 0;
-    std::string last_bt_radio;
+    BluetoothVersions last_bt;
+    ble::VersionScan version_scan;
     UINT dpi = 96;
     bool dark_mode_on = false;
     // What the window draws with, and where it put everything.
@@ -257,6 +258,7 @@ bool staging() { return app.job == JOB_BLE && (app.action == BluetoothAction::St
 bool flashing() { return app.job == JOB_KEYBOARD || app.job == JOB_RADIO; }
 
 std::string keyboard_version() {
+    if (!app.kb.count && !app.dfu.count) return app.last_bt.keyboard;
     k1_version v;
     char text[12];
     if (app.kb.count != 1 || !k1_version_from_bcd(app.kb.bcd, &v)) return std::string();
@@ -579,7 +581,8 @@ DWORD WINAPI worker_main(void *param) {
     lighting::DeviceLock lease;
     // Let an existing service check finish within its 20-second budget.
     // Hold the mutex through the entire update, including reboots and verification.
-    if (!lease.acquire(w->job==JOB_PROBE ? 0 : 25000)) {
+    const bool versions = w->job == JOB_BLE && w->action == BluetoothAction::Versions;
+    if (!lease.acquire(w->job==JOB_PROBE ? 0 : versions ? 3000 : 25000)) {
         const char *why="Keyboard access busy or unavailable. Wait for the service check and retry.";
         logger.write(K1_LOG_INFO,why);
         if (w->job==JOB_PROBE) PostMessageW(w->window,WM_PROBE_DEFERRED,0,0);
@@ -616,10 +619,11 @@ DWORD WINAPI worker_main(void *param) {
             stage.size = app.bundle.wireless_size;
         }
         auto *result = new BluetoothResult(run_bluetooth(w->window, w->action, hid_io, usb, observer, w->usb_radio,
-                                                         &stage, begin_activation, app.bundle.keyboard + 0x3F18,
+                                                         &stage, begin_activation, app.bundle.ok ? app.bundle.keyboard + 0x3F18 : nullptr,
                                                          (w->action==BluetoothAction::Solar || w->action==BluetoothAction::Timeouts) ? &w->settings : nullptr));
         w->hid.close();
-        const char *label = w->action == BluetoothAction::Test ? "Link test: " :
+        const char *label = versions ? "Bluetooth versions: " :
+                            w->action == BluetoothAction::Test ? "Link test: " :
                             w->action == BluetoothAction::Timeouts ? "Idle timeouts: " :
                             w->action == BluetoothAction::Solar ? "Solar settings: " :
                             w->action == BluetoothAction::Stage ? "Stage test: " :
@@ -735,8 +739,9 @@ void scan() {
                    dfu.driver_ok != app.dfu.driver_ok || dfu.service != app.dfu.service;
     if (dfu.count != app.dfu.count && dfu.count == 1) logger.write(K1_LOG_INFO, dfu.driver_ok ? "STM32 bootloader detected (WinUSB)"
                                                                                                : "STM32 bootloader detected; WinUSB driver not bound");
-    if (app.last_bt_slot && (kb.count || dfu.count)) {
-        app.last_bt_slot = 0;
+    const bool check_versions = app.version_scan.take(kb.count, dfu.count);
+    if (!app.last_bt.radio.empty() && (kb.count || dfu.count || check_versions)) {
+        app.last_bt = {};
         app.stage_note.clear();
         app.stage_tone = Tone::Quiet;
     }
@@ -763,7 +768,12 @@ void scan() {
         app.probed_path.clear();
         app.radio = Radio::Unknown;
     }
-    if (changed) refresh();
+    if (check_versions) {
+        app.radio_version.clear();
+        app.action = BluetoothAction::Versions;
+        InterlockedExchange(&app.pause_stage, 0);
+        start_job(JOB_BLE);
+    } else if (changed) refresh();
 }
 
 void on_probe(ProbeResult *r) {
@@ -872,7 +882,7 @@ void stage_action(BluetoothAction action = BluetoothAction::Stage) {
     app.stage_dialog = false;
     if (!accepted || !bluetooth_ready()) return;
     InterlockedExchange(&app.pause_stage, 0);
-    if (install || radio) app.last_bt_slot = 0;
+    if (install || radio) app.last_bt = {};
     app.action = action;
     app.last_ble = {};
     app.stage_tone = Tone::Info;
@@ -1193,7 +1203,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_APP_BLE_DONE: {
             auto *result = reinterpret_cast<BluetoothResult *>(lp);
-            if (app.action==BluetoothAction::Timeouts && app.timeout_dialog) {
+            if (app.action == BluetoothAction::Versions) {
+                app.last_bt = result->versions;
+            } else if (app.action==BluetoothAction::Timeouts && app.timeout_dialog) {
                 app.job=JOB_NONE;
                 SendMessageW(app.timeout_dialog,settings_ui::finished,0,(LPARAM)result);
             } else if (app.action==BluetoothAction::Solar && app.solar_dialog) {
@@ -1212,8 +1224,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 app.resume_radio = radio_installing() && resume;
                 app.resume_install = installing() && resume;
                 if (result->ble_ok || installing() || radio_installing()) {
-                    app.last_bt_slot = result->confirmed_slot;
-                    app.last_bt_radio = result->radio;
+                    app.last_bt = result->versions;
                     app.probed_path.clear();
                     app.radio_reread = true;
                 }
@@ -1273,6 +1284,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     refresh();
                     break;
                 case ID_RESCAN:
+                    app.version_scan.pending = true;
                     app.radio_reread = true;
                     if (app.radio == Radio::Failed) app.radio = Radio::Unknown;
                     logger.write(K1_LOG_DETAIL, "Rescan");
@@ -1306,6 +1318,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:
             if (app.job==JOB_SERVICE) return 0;
             if (app.job == JOB_BLE && !app.preview) {
+                if (app.action == BluetoothAction::Versions) InterlockedExchange(&app.pause_stage, 1);
                 if (staging()) stage_action();
                 if ((installing() || radio_installing()) && app.pause_stage == 2) { dialogs::busy_notice(); return 0; }
                 app.close_after_ble = true;

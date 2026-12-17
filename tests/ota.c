@@ -138,6 +138,25 @@ static bool pause_now(void *ctx) { (void)ctx; return pause_requested; }
 static bool activate(void *ctx) { (void)ctx; return scenario!=STOP_ACTIVATION; }
 static void advance(void *ctx,unsigned ms) { (void)ctx;(void)ms; }
 static void log_line(void *ctx,int level,const char *msg) { (void)ctx;(void)level;(void)msg; }
+static bool info_only(void *ctx,const uint8_t *data,unsigned n) {
+    (void)ctx;
+    ++frames;
+    assert(n==20 && stage_index(data)==OTA_INFO);
+    // The first generated ID would match a stale response in the mailbox.
+    assert(memcmp(data+4,"\x02\x02\x03\x04",4));
+    if (wake_drops) { --wake_drops; return false; }
+    return ota_receive(&device,data,ack);
+}
+static void check_version(char slot_id,const char *expected) {
+    const uint8_t nonce[4]={1,2,3,4};
+    k1_ble_io io={NULL,read_ble,info_only,advance,log_line,NULL};
+    char version[12]="unread";
+    memcpy(ack+4,"\x02\x02\x03\x04",4);
+    if (scenario==STALE) ack[7]^=1;
+    assert(k1_ble_version(&io,nonce,version)==slot_id);
+    assert(!strcmp(version,expected));
+    assert(!erases && !programmed && !restarts && !retires);
+}
 static void report(void *ctx,uint32_t done,uint32_t total) {
     (void)ctx;
     assert(done<=total && total==length);
@@ -184,6 +203,26 @@ int main(int argc,char **argv) {
     target=policy.version+1;
 
     init(); scenario=NORMAL;
+    device.generation=12;
+    wake_drops=1;
+    check_version('A',"0.1.2");
+    assert(frames==2);
+    device.alternate=true;
+    slot[K1_CONFIRM]=0;
+    device.generation=9876;
+    check_version('B',"98.7.6");
+    scenario=STALE;
+    check_version(0,"");
+    scenario=NORMAL;
+    slot[K1_CONFIRM]=255;
+    check_version(0,""); // Still in trial boot.
+    slot[K1_CONFIRM]=0;
+    device.generation=10000;
+    check_version(0,"");
+    device.generation=0;
+    check_version(0,"");
+    init();
+
     assert(!run() && device.alternate && erases==1 && resets==1 && progress==length);
     assert(!memcmp(slot+OTA_OFFSET,image,length) && boot()==BOOT_ALTERNATE);
     unsigned ops=programmed;
