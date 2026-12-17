@@ -31,7 +31,10 @@ with destination.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileob
 destination.chmod(0o644)
 checksums = destination.parent / "SHA256SUMS"
 existing = checksums.read_text().splitlines() if checksums.exists() else []
-existing = [line for line in existing if line.split()[-1] != destination.name]
+manager = destination.parent / "K1MaxManager.exe"
+existing = [line for line in existing if line.split()[-1] not in (destination.name, manager.name)]
+if manager.is_file():
+    existing.append(hashlib.sha256(manager.read_bytes()).hexdigest() + "  " + manager.name)
 existing.append(hashlib.sha256(destination.read_bytes()).hexdigest() + "  " + destination.name)
 sys.path.insert(0, str(ROOT / "scripts"))
 import patch_radio  # noqa: E402

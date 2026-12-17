@@ -7,11 +7,12 @@ Custom firmware and a Windows companion app for the **Keychron K1 Max** keyboard
 The project has three parts:
 
 - **Keyboard firmware.** A QMK/ChibiOS port for the keyboard's STM32F401, split into small, host-tested modules. It keeps the stock layers, RGB effects, wireless modes and factory controls, and adds VIA remapping. Bluetooth power use drops through [CPU idle between task ticks](docs/cpu-idle.md), [timer-assisted matrix scanning](docs/matrix-scanner.md) and a [prompt return to sleep](docs/background-wake.md) after radio wake-ups. It also adds [bounded reconnect recovery](docs/reconnect-recovery.md) and a [recovery loader](docs/recovery-loader.md) that keeps the USB-installed application as a fallback while a Bluetooth update is on trial.
-- **Radio firmware patch.** A version-locked patch for the keyboard's LKBT51 Bluetooth and 2.4 GHz module. It supports up to 36 hours 24 minutes of connected idle (24 hours by default), adds opt-in Bluetooth suspend and [fixes READY stalls after Caps Lock feedback](docs/caps-lock-recovery.md). The patcher downloads Keychron's public radio image, checks its hash and patches it locally. No Keychron binary is stored in this repository.
+- **Radio firmware patch.** A version-locked patch for the keyboard's LKBT51 Bluetooth and 2.4 GHz module. It supports up to 36 hours 24 minutes of connected idle (24 hours by default), adds opt-in Bluetooth suspend and [fixes READY stalls after Caps Lock feedback](docs/caps-lock-recovery.md). The patcher downloads Keychron's public radio image, checks its hash and patches it locally. The published Manager executable includes the patched radio image.
 - **K1 Max Manager** (`K1MaxManager.exe`). A single Windows app with both firmware images built in. It [checks installed versions](docs/windows-updater.md#installed-versions) at launch over USB or an existing Bluetooth connection and installs each image over either connection. Every install is verified, and Bluetooth installs are signed. It can switch RGB over Bluetooth and save [idle timeouts](docs/windows-updater.md#idle-timeouts) and [solar settings](docs/solar-settings.md) on the keyboard. The optional **Lighting Service** enables RGB for the next keypress at sunset and switches it off at sunrise, shifted by an offset you choose. It calculates the schedule offline and keeps working while Manager is closed.
 
 | Component | Current version |
 |---|---|
+| K1 Max Manager | 1.0.0 |
 | Keyboard firmware | 0.1.2 |
 | Radio firmware | 0.3.2 |
 | Lighting Service | 0.0.4 |
@@ -51,7 +52,7 @@ The project has three parts:
 > [!WARNING]
 > This firmware is unofficial. An interrupted or faulty install can leave the keyboard needing recovery through its USB bootloader. Read [flashing and recovery](docs/flashing.md) first. Keep Keychron's factory image and your VIA layout backup at hand.
 
-1. [Build](#building) `K1MaxManager.exe` and run it on the PC the keyboard is paired with.
+1. [Download K1MaxManager.exe](https://raw.githubusercontent.com/JPITSG/K1MaxManager/main/dist/K1MaxManager.exe) or [build it](#building). Run it on the PC paired with the keyboard. For future Manager releases, use [App updates](docs/windows-updater.md#app-updates) in the title bar.
 2. **Keyboard.** Unplug USB and remove the Space keycap. Hold the button underneath while plugging USB back in, and release it after about two seconds. When the Keyboard row shows **DFU ready**, choose **Set up via USB**. This installs the firmware and enrolls this PC and Windows account for signed Bluetooth updates. Windows needs the WinUSB driver for the bootloader once; the row shows **Driver needed** if it is missing.
 3. **Radio.** Set the mode switch to **BT**, keep USB connected and choose **Flash by USB** in the Radio row. The transfer takes about two minutes.
 4. Later updates can run over Bluetooth: choose **Update** in the Keyboard row, then in the Radio row.
@@ -119,4 +120,4 @@ K1MaxManager is an independent project and is not affiliated with or endorsed by
 
 K1MaxManager is released under the [MIT License](LICENSE).
 
-The keyboard firmware is the exception, because it builds on Keychron's QMK firmware. `firmware/`, `patches/`, `via/` and files marked `GPL-2.0-or-later` stay under the [GNU GPL version 2 or later](LICENSES/GPL-2.0-or-later.txt), and so do keyboard images built from them. The radio patcher does not include Keychron's radio firmware. It downloads Keychron's public image and patches it on your machine. See [source and licensing](docs/provenance.md) for details.
+The keyboard firmware is the exception, because it builds on Keychron's QMK firmware. `firmware/`, `patches/`, `via/` and files marked `GPL-2.0-or-later` stay under the [GNU GPL version 2 or later](LICENSES/GPL-2.0-or-later.txt), and so do keyboard images built from them. The radio patcher downloads Keychron's public image and patches it locally. The vendor firmware in the resulting image keeps its own terms. See [source and licensing](docs/provenance.md) for details.

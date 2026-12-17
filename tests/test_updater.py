@@ -17,6 +17,29 @@ CORE = ROOT / "updater/core"
 
 
 class UpdaterTests(unittest.TestCase):
+    def test_manager_release(self):
+        # Check the published pair. Local rebuilds may use other toolchains.
+        with tempfile.TemporaryDirectory(prefix="k1-manager-release-") as directory:
+            tmp = Path(directory)
+            exe = ROOT / "dist" / build_updater.EXE_NAME
+            ticket = ROOT / "updater/manager.ticket"
+            if not exe.exists():
+                self.skipTest("Source-only archive")
+            flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror"]
+            if os.environ.get("SANITIZE") == "1":
+                flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+            objects = []
+            for name in ("k1_owner", "k1_image"):
+                obj = tmp / (name + ".o")
+                objects.append(obj)
+                subprocess.run([os.environ.get("CC", "cc"), "-std=c11", *flags, "-c",
+                                CORE / (name + ".c"), "-o", obj], check=True)
+            test = tmp / "test"
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", *flags, "-I", CORE,
+                            "-I", ROOT / "updater/win", ROOT / "updater/tests/test_manager_release.cpp",
+                            *objects, "-o", test], check=True)
+            subprocess.run([test, ticket, exe, build_updater.manager_version()], check=True)
+
     def test_bluetooth_discovery(self):
         with tempfile.TemporaryDirectory(prefix="k1max-discovery-") as folder:
             binary = Path(folder) / "test_discovery"

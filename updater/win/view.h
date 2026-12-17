@@ -43,7 +43,7 @@ struct Banner {
 
 struct Layout {
     Chrome chrome;
-    RECT mark{}, connection{}, timeouts{}, solar{}, rescan{}, help{}, theme{};
+    RECT mark{}, connection{}, updates{}, timeouts{}, solar{}, rescan{}, help{}, theme{};
     RECT banner{}, banner_button{};
     RECT table{}, head{}, row[3]{}, foot{};
     int column[5]{}, detail_right = 0, content_right = 0;

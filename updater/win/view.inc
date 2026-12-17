@@ -401,7 +401,9 @@ Layout compute_layout(HDC dc) {
     l.solar = {x - button_width(dc, L"Solar settings"), S(7), x, S(37)};
     x = l.solar.left - S(4);
     l.timeouts = {x - button_width(dc, L"Timeouts"), S(7), x, S(37)};
-    const int link_right = l.timeouts.left - S(18);
+    x = l.timeouts.left - S(4);
+    l.updates = {x - button_width(dc, window_text(app.updates)), S(7), x, S(37)};
+    const int link_right = l.updates.left - S(18);
     l.connection = {link_right - S(14) - text_width(dc, f.small, connection_status().text), 0, link_right, bar};
 
     const int left = S(20), right = width - S(20);
@@ -471,7 +473,7 @@ void place(HWND child, const RECT &r) {
 void place_children() {
     const Layout &l = app.layout;
     const std::pair<HWND, const RECT &> children[] = {
-        {app.timeout_button, l.timeouts}, {app.solar_button, l.solar}, {app.rescan, l.rescan}, {app.help, l.help}, {app.theme_button, l.theme},
+        {app.updates, l.updates}, {app.timeout_button, l.timeouts}, {app.solar_button, l.solar}, {app.rescan, l.rescan}, {app.help, l.help}, {app.theme_button, l.theme},
         {app.flash_kb, l.flash_kb}, {app.install, l.install}, {app.flash_radio, l.flash_radio}, {app.radio_bt, l.radio_bt},
         {app.svc_manage, l.manage}, {app.svc_primary, l.service}, {app.keep, l.keep}, {app.rgb_off, l.rgb_off},
         {app.rgb_on, l.rgb_on}, {app.ble, l.test}, {app.stage_button, l.stage}, {app.copy_log, l.copy},
@@ -733,6 +735,12 @@ struct ButtonStyle {
 
 ButtonStyle button_style(UINT id, const std::wstring &label) {
     switch (id) {
+        case ID_UPDATES: return {Look::Ghost, app.checking_app ? Icon::Square : Icon::Download};
+        case ID_AUTOMATIC:
+        case ID_REOPEN: return {Look::Check, Icon::Check};
+        case ID_IGNORE: return {Look::Ghost, Icon::X, false};
+        case ID_CHECK_APP: return {Look::Button, app.checking_app ? Icon::Square : Icon::RefreshCw};
+        case ID_APPLY_APP: return {Look::Primary, Icon::Download};
         case ID_TIMEOUTS: return {Look::Ghost, Icon::Clock};
         case ID_SOLAR: return {Look::Ghost, Icon::Sunset};
         case ID_RESCAN: return {Look::Glyph, Icon::RefreshCw};
@@ -790,6 +798,9 @@ int button_content(HDC dc, const ButtonStyle &style, const std::wstring &label) 
 COLORREF button_surface(UINT id) {
     const auto &p = colors();
     switch (id) {
+        case ID_CHECK_APP:
+        case ID_APPLY_APP:
+        case ID_IGNORE:
         case ID_KEEP:
         case IDCANCEL:
         case ID_CONFIRM:
@@ -825,6 +836,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
     const int size = S(style.look == Look::Glyph ? 16 : 15), gap = S(7);
     int x = (w - button_content(dc, style, label)) / 2;
     COLORREF ink = disabled ? p.muted : p.text;
+    if (!disabled && app.checking_app && (id==ID_UPDATES || id==ID_CHECK_APP)) ink=p.error;
     const COLORREF face = disabled ? p.sub : pressed ? p.pressed : hot ? p.hover : p.bg;
     {
         Canvas canvas(dc);
@@ -847,7 +859,7 @@ void draw_button(const DRAWITEMSTRUCT *di) {
             case Look::Check: {
                 const int side = S(16);
                 const RECT mark = {S(2), (h - side) / 2, S(2) + side, (h - side) / 2 + side};
-                if (app.keep_settings) {
+                if (id==ID_AUTOMATIC ? app.auto_update : id==ID_REOPEN ? app.reopen_update : app.keep_settings) {
                     box(g, mark, (float)S(4), disabled ? p.muted : p.primary);
                     icon(g, Icon::Check, (float)(mark.left + S(2)), (float)(mark.top + S(2)), (float)S(12), p.on_primary, 3.f);
                 } else {

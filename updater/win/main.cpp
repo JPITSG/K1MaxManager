@@ -18,6 +18,8 @@
 #include "bundle.h"
 #include "device.h"
 #include "service_control.h"
+#include "manager_update.h"
+#include <memory>
 #include "../service/solar_clock.h"
 #include "owner.h"
 #include "bluetooth.h"
@@ -30,8 +32,8 @@ using namespace ui;
 namespace {
 
 enum : UINT { WM_APP_LOG = WM_APP + 1, WM_APP_PROGRESS, WM_APP_PROBE, WM_APP_DONE, WM_APP_BLE_DONE, WM_APP_STAGE_PROGRESS, WM_APP_RESTART, WM_SERVICE_REPORT, WM_PROBE_DEFERRED };
-enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_THEME, ID_BANNER, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG, ID_SERVICE, ID_MANAGE, ID_SOLAR, ID_TIMEOUTS, ID_SETTINGS_READ, ID_SETTINGS_SAVE, ID_SOLAR_CLEAR, ID_DEFAULTS, ID_SVC_FIRST=400, ID_SVC_LAST=409 };
-enum { TIMER_SCAN = 1, TIMER_COPY };
+enum { ID_FLASH_KB = 100, ID_FLASH_RADIO, ID_KEEP, ID_HELP, ID_RESCAN, ID_LOG, ID_THEME, ID_BANNER, ID_CONFIRM, ID_BLE, ID_RGB_OFF, ID_RGB_ON, ID_STAGE, ID_INSTALL, ID_RADIO_BT, ID_COPY_LOG, ID_SERVICE, ID_MANAGE, ID_SOLAR, ID_TIMEOUTS, ID_SETTINGS_READ, ID_SETTINGS_SAVE, ID_SOLAR_CLEAR, ID_DEFAULTS, ID_UPDATES, ID_AUTOMATIC, ID_REOPEN, ID_IGNORE, ID_CHECK_APP, ID_APPLY_APP, ID_SVC_FIRST=400, ID_SVC_LAST=409 };
+enum { TIMER_SCAN = 1, TIMER_COPY, TIMER_UPDATE, TIMER_HOURLY };
 enum Job { JOB_NONE, JOB_PROBE, JOB_KEYBOARD, JOB_RADIO, JOB_BLE, JOB_SERVICE };
 enum Stage { STAGE_ERASE, STAGE_WRITE, STAGE_VERIFY, STAGE_TRANSFER };
 // Which row or panel an operation's messages belong to.
@@ -194,6 +196,8 @@ enum class Radio { Unknown, Reading, Known, Failed };
 
 struct App {
     HWND window = nullptr, log = nullptr, flash_kb = nullptr, flash_radio = nullptr, keep = nullptr, help = nullptr, rescan = nullptr;
+    HWND updates = nullptr;
+    bool auto_update = true, reopen_update = false, checking_app = false, stopping_check = false;
     HWND timeout_button = nullptr, timeout_dialog = nullptr;
     HWND solar_button = nullptr, solar_dialog = nullptr, service_dialog = nullptr;
     HWND copy_log = nullptr, svc_primary = nullptr, svc_manage = nullptr;
@@ -324,6 +328,7 @@ void refresh() {
     label_buttons();
     relayout();
     // A quick background probe is no reason to grey the buttons out.
+    EnableWindow(app.updates, !app.stopping_check && (app.checking_app || !busy()));
     if (app.job != JOB_PROBE) {
         EnableWindow(app.flash_kb, keyboard_flash_ready());
         EnableWindow(app.flash_radio, radio_flash_ready());
@@ -987,6 +992,8 @@ constexpr wchar_t preference_key[] = L"Software\\K1MaxManager";
                         nullptr, &value, &size)==ERROR_SUCCESS && value==1;
 }
 
+#include "manager_ui.inc"
+
 void apply_theme() {
     if (app.bg_brush) DeleteObject(app.bg_brush);
     if (app.sub_brush) DeleteObject(app.sub_brush);
@@ -1028,6 +1035,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app.window = hwnd;
             fit_window(hwnd, window_dpi(hwnd));
             create_fonts();
+            app.updates = make_button(hwnd, ID_UPDATES, L"App updates");
             app.timeout_button = make_button(hwnd, ID_TIMEOUTS, L"Timeouts");
             app.solar_button = make_button(hwnd, ID_SOLAR, L"Solar settings");
             app.rescan = make_button(hwnd, ID_RESCAN, L"Rescan");
@@ -1106,7 +1114,10 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_TIMER:
+            if (wp == TIMER_UPDATE) manager_ui::poll();
+            if (wp == TIMER_HOURLY && app.auto_update) manager_ui::start(true);
             if (wp == TIMER_SCAN) {
+                manager_ui::prompt();
                 if (!app.preview && (!app.stage_dialog || app.service_dialog || app.solar_dialog) && !busy() && !app.service_reading &&
                     GetTickCount64()>=app.service_poll) service_ui::launch(lighting::Action::Inspect);
                 scan();
@@ -1250,6 +1261,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (HIWORD(wp) != BN_CLICKED) return 0;
             const UINT id = LOWORD(wp) == ID_BANNER ? app.banner.command : LOWORD(wp);
             switch (id) {
+                case ID_UPDATES: manager_ui::click(); break;
                 case ID_TIMEOUTS: settings_ui::show(true); break;
                 case ID_SOLAR: settings_ui::show(false); break;
                 case ID_SERVICE: service_ui::perform(service_ui::primary()); break;
@@ -1316,7 +1328,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_CLOSE:
-            if (app.job==JOB_SERVICE) return 0;
+            if (app.job==JOB_SERVICE || manager_ui::applying) return 0;
             if (app.job == JOB_BLE && !app.preview) {
                 if (app.action == BluetoothAction::Versions) InterlockedExchange(&app.pause_stage, 1);
                 if (staging()) stage_action();
@@ -1332,6 +1344,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            manager_ui::shutdown();
             PostQuitMessage(0);
             return 0;
     }
@@ -1347,6 +1360,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show) {
 #ifndef K1_PREVIEW
     DWORD exit_code=0;
+    if (manager::command(command_line,exit_code)) return (int)exit_code;
     if (command_line && lighting::admin_command(command_line,exit_code)) return (int)exit_code;
 #endif
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\K1MaxManager");
@@ -1400,6 +1414,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show)
     UpdateWindow(hwnd);
 #ifdef K1_PREVIEW
     preview_open(command_line ? command_line : L"");
+#else
+    manager_ui::startup(command_line);
 #endif
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {

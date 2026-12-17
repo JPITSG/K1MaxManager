@@ -305,8 +305,16 @@ def main():
         build(args)
     elif args.command == "test": test()
     else:
-        for path in (ROOT / "build", ROOT / "dist", QMK / ".build"):
+        for path in (ROOT / "build", QMK / ".build"):
             shutil.rmtree(path, ignore_errors=True)
+        dist = ROOT / "dist"
+        if dist.is_dir() and not dist.is_symlink():
+            for path in dist.iterdir():
+                if path.name != "K1MaxManager.exe":
+                    if path.is_symlink() or not path.is_dir():
+                        path.unlink()
+                    else:
+                        shutil.rmtree(path)
 
 
 if __name__ == "__main__":

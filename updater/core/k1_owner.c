@@ -48,3 +48,35 @@ bool k1_enroll(uint8_t *image, size_t size, const uint8_t be[256], k1_sign_heade
     memcpy(image+size-4, &crc, 4);
     return !k1_keyboard_image_check(image, size, NULL);
 }
+
+// Manager releases use the same 64-byte signed record format as the boot
+// protocol, with a different domain and an independent public key.
+#include "manager_release.h"
+#include "manager_public.h"
+
+bool k1_read_release(const uint8_t *ticket, size_t length, k1_release *out) {
+    if (length != K1_TICKET_SIZE || memcmp(ticket, "K1MGR01", 8)) return false;
+    k1_owner key = {0};
+    expand(&key, manager_modulus);
+    if (!signature_ok(ticket, key.modulus, key.rr, key.n0inv)) return false;
+    // The Windows target and build format are little endian.
+    k1_release r = {0};
+    memcpy(&r.major, ticket+8, 2);
+    memcpy(&r.minor, ticket+10, 2);
+    memcpy(&r.patch, ticket+12, 2);
+    memcpy(&r.size, ticket+16, 4);
+    memcpy(r.digest, ticket+32, 32);
+    if (!r.size || r.size > K1_MANAGER_LIMIT) return false;
+    *out = r;
+    return true;
+}
+
+bool k1_check_manager(const k1_release *release, const uint8_t *data, size_t size) {
+    if (size != release->size || size < 64 || memcmp(data,"MZ",2)) return false;
+    uint32_t pe;
+    memcpy(&pe, data+60, sizeof(pe));
+    if (pe > size-6 || memcmp(data+pe, "PE\0\0\x64\x86", 6)) return false;
+    uint8_t digest[32];
+    k1_sha256(data, size, digest);
+    return !memcmp(digest, release->digest, 32);
+}

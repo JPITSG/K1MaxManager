@@ -299,6 +299,7 @@ const wchar_t *label(Action action) {
     for (const auto &op: operations) if (op.action==action) return op.name;
     return L"Check Bluetooth";
 }
+bool trusted_install_folder() { return trusted_directory(); }
 bool admin_command(const wchar_t *line,DWORD &result) {
     for (const auto &op: operations) if (!wcscmp(op.arg,line)) {
         result=apply(op.action);

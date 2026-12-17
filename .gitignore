@@ -12,12 +12,12 @@ GEMINI.md
 .deps/
 .venv/
 build/
-dist/
+/dist/*
 __pycache__/
 *.pyc
 
-# Firmware images and executables are build products. Never commit the
-# vendor radio firmware: the patcher downloads and verifies it locally.
+# Keep standalone firmware images out of Git. The radio patcher
+# downloads and verifies the vendor image locally.
 *.bin
 *.dfu
 *.elf
@@ -27,6 +27,9 @@ __pycache__/
 *.dll
 *.o
 *.obj
+
+# Manager is distributed from main. All other build outputs stay local.
+!/dist/K1MaxManager.exe
 
 # Local configuration, credentials and logs
 .env

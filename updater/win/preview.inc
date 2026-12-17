@@ -289,8 +289,15 @@ void preview_open(const std::wstring &command_line) {
     const size_t at = command_line.find(L"--open=");
     if (at == std::wstring::npos) return;
     const std::wstring name = command_line.substr(at + 7, command_line.find(L' ', at + 7) - at - 7);
-    const UINT id = name == L"timeouts" ? ID_TIMEOUTS : name == L"solar" ? ID_SOLAR : name == L"service" ? ID_MANAGE : name == L"help" ? ID_HELP :
+    const UINT id = name == L"updates" ? ID_UPDATES : name == L"timeouts" ? ID_TIMEOUTS : name == L"solar" ? ID_SOLAR : name == L"service" ? ID_MANAGE : name == L"help" ? ID_HELP :
                     name == L"flash" ? ID_FLASH_KB : name == L"confirm" ? ID_SERVICE : 0;
+    if (id==ID_UPDATES) {
+        manager_ui::available=L"1.0.1";
+        manager_ui::newer=manager_ui::ready=true;
+        manager_ui::status(L"A Manager update is ready",
+            L"Manager will close and restart. Windows may ask for approval. Your keyboard, radio and Lighting Service will stay as they are.",
+            Tone::Info);
+    }
     if (id) PostMessageW(app.window, WM_COMMAND, id, 0);
 }
 
@@ -438,10 +445,46 @@ bool check_versions() {
     return kb.state == L"Up to date" && app.banner.command == ID_RADIO_BT && window_text(app.radio_bt) == L"Update";
 }
 
+bool check_app_updates() {
+    if (busy()) return true;
+    static bool passed;
+    passed=false;
+    const UINT_PTR timer=SetTimer(nullptr,0,50,[](HWND,UINT,UINT_PTR,DWORD) {
+        HWND dialog=manager_ui::dialog;
+        if (!dialog) return;
+        auto button=[&](int id) { return GetDlgItem(dialog,id); };
+        bool fits=true;
+        HDC dc=GetDC(dialog);
+        for (int id : std::initializer_list<int>{ID_AUTOMATIC, ID_REOPEN, ID_IGNORE, ID_CHECK_APP, ID_APPLY_APP, IDCANCEL}) {
+            RECT r;
+            GetClientRect(button(id),&r);
+            std::wstring label=window_text(button(id));
+            if (button_content(dc,button_style(id,label),label)>r.right) fits=false;
+        }
+        ReleaseDC(dialog,dc);
+        SendMessageW(button(ID_AUTOMATIC),BM_CLICK,0,0);
+        SendMessageW(button(ID_REOPEN),BM_CLICK,0,0);
+        passed=fits && !app.auto_update && app.reopen_update && window_text(button(ID_APPLY_APP))==L"Install and restart";
+        SendMessageW(button(ID_AUTOMATIC),BM_CLICK,0,0);
+        EndDialog(dialog,IDCANCEL);
+    });
+    if (!timer) return false;
+    manager_ui::newer=manager_ui::ready=true;
+    manager_ui::available=L"1.0.1";
+    manager_ui::show();
+    KillTimer(nullptr,timer);
+    app.checking_app=true;
+    manager_ui::checking(L"Checking (100%)…");
+    bool valid=check_layout() && app.layout.connection.left>S(392);
+    app.checking_app=false;
+    manager_ui::checking(L"App updates");
+    return passed && valid && app.auto_update && !manager_ui::dialog;
+}
+
 // Exercise the real child buttons and live UI state without opening devices or
 // saving a preference. Run the preview with --check and any --state.
 bool check_preview() {
-    if (!check_versions()) return false;
+    if (!check_versions() || !check_app_updates()) return false;
     if (!check_layout() || !check_caption() || !check_dialog() || !check_timeouts()) return false;
     // A larger window stretches the table and log to its edges.
     RECT window;

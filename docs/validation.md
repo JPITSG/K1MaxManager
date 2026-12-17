@@ -1,5 +1,13 @@
 # Validation record
 
+[Manager app updates](windows-updater.md#app-updates), 2026-12-17 — **74 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. The release test verified the signed ticket against the executable, rejected modified and truncated downloads, and covered version ordering, ignored releases and manual reinstall. Rebuilding Manager from a clean source tree with the same firmware inputs, an empty home directory and no signing configuration produced identical bytes. All embedded resources matched their inputs. The keyboard template has blank enrollment and settings areas.
+
+The Wine preview passed 24 cases across light and dark themes at 100%, 150% and 200% scaling. With disposable programs and a separate test key, the portable update helper confirmed a successful restart and restored the original executable byte for byte after a simulated startup failure. Native Windows elevation, restart and Bluetooth hardware remain unverified. No hardware was flashed.
+
+| Artifact | Version | Bytes | SHA-256 |
+|---|---|---:|---|
+| K1MaxManager.exe | Manager 1.0.0, keyboard 0.1.2, radio 0.3.2, service 0.0.4 | 2,108,928 | `ca7b55e6d568af7f777c6147484c3350bf9bb6f5fb284a4be32cfc770a28bf93` |
+
 [Bluetooth version check at launch](windows-updater.md#installed-versions), 2026-12-17 — **73 test groups passed** with `SANITIZE=1` and Unicorn 2.1.4. Simulated discovery covered the single startup check, manual Rescan, USB and DFU priority, offline devices, older radios and shared access. Against the compiled keyboard receiver, Manager sent only `OTA_INFO`, read slots A and B, retried a lost request and rejected stale replies, invalid generations and a trial boot. No flash or restart operation ran during these checks.
 
 The Wine preview passed 54 checks across both themes at 100%, 150% and 200% scaling. The nine states cover pending, offline, current, older, newer and partially available versions, update order and the distinction between version reads and verified installations. The embedded keyboard, radio and service images match the preceding release byte for byte. Physical Windows Bluetooth discovery and version reads remain unverified. No hardware was flashed.
